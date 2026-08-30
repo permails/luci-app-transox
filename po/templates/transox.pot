@@ -1,0 +1,325 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8
+"
+
+msgid "%s GB free / %s GB · %s"
+msgstr ""
+
+msgid "(Current: LAN only, port %s closed)"
+msgstr ""
+
+msgid "(WAN port %s is open)"
+msgstr ""
+
+msgid "Advanced & Scheduling"
+msgstr ""
+
+msgid "Alt Download Speed"
+msgstr ""
+
+msgid "Alt Speed Begin Time"
+msgstr ""
+
+msgid "Alt Speed End Time"
+msgstr ""
+
+msgid "Alt Upload Speed"
+msgstr ""
+
+msgid "Append .part to incomplete files"
+msgstr ""
+
+msgid "Applying Firewall Configuration"
+msgstr ""
+
+msgid "Applying service configuration (%ds)..."
+msgstr ""
+
+msgid "Automatically start added torrents"
+msgstr ""
+
+msgid "Bandwidth & Peers"
+msgstr ""
+
+msgid "Cache Size in MB"
+msgstr ""
+
+msgid "Clear View"
+msgstr ""
+
+msgid "Close Firewall Port"
+msgstr ""
+
+msgid "Collecting data..."
+msgstr ""
+
+msgid "Config file directory"
+msgstr ""
+
+msgid "Custom Path"
+msgstr ""
+
+msgid "Custom Web UI directory"
+msgstr ""
+
+msgid "Custom directory path for third-party Web UI (e.g. Transox Web Control or Flood)."
+msgstr ""
+
+msgid "Debug"
+msgstr ""
+
+msgid "Disk Preallocation"
+msgstr ""
+
+msgid "Download Speed Limit"
+msgstr ""
+
+msgid "Download directory"
+msgstr ""
+
+msgid "Enable Alternative Speed Limit"
+msgstr ""
+
+msgid "Enable Alternative Speed Timing"
+msgstr ""
+
+msgid "Enable DHT"
+msgstr ""
+
+msgid "Enable Download Queue"
+msgstr ""
+
+msgid "Enable Download Speed Limit"
+msgstr ""
+
+msgid "Enable Idle Seeding Limit"
+msgstr ""
+
+msgid "Enable Incomplete Directory"
+msgstr ""
+
+msgid "Enable Local Peer Discovery (LPD)"
+msgstr ""
+
+msgid "Enable Peer Exchange (PEX)"
+msgstr ""
+
+msgid "Enable Seed Queue"
+msgstr ""
+
+msgid "Enable Seed Ratio Limit"
+msgstr ""
+
+msgid "Enable Upload Speed Limit"
+msgstr ""
+
+msgid "Enable Watch Directory"
+msgstr ""
+
+msgid "Enable µTP Protocol"
+msgstr ""
+
+msgid "Encryption Mode"
+msgstr ""
+
+msgid "Error"
+msgstr ""
+
+msgid "Fast"
+msgstr ""
+
+msgid "Filter keywords..."
+msgstr ""
+
+msgid "Filter: "
+msgstr ""
+
+msgid "Firewall Access"
+msgstr ""
+
+msgid "Full"
+msgstr ""
+
+msgid "General Settings"
+msgstr ""
+
+msgid "Global Peer Limit"
+msgstr ""
+
+msgid "Idle Seeding Limit (Minutes)"
+msgstr ""
+
+msgid "Incomplete Directory"
+msgstr ""
+
+msgid "Independent password for logging in to the Web Console."
+msgstr ""
+
+msgid "Independent username for logging in to the Web Console."
+msgstr ""
+
+msgid "Info"
+msgstr ""
+
+msgid "Max Active Downloads"
+msgstr ""
+
+msgid "Max Active Seeds"
+msgstr ""
+
+msgid "Message Logging Level"
+msgstr ""
+
+msgid "Minutes from midnight (0-1439)"
+msgstr ""
+
+msgid "No log entries recorded."
+msgstr ""
+
+msgid "No storage partition >= 4GB detected. Please connect a USB drive, TF/SD card, or external hard drive."
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "None (No storage partition >= 4GB found)"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
+msgid "Open Firewall Port"
+msgstr ""
+
+msgid "Open Web Interface"
+msgstr ""
+
+msgid "Open or close external remote WAN access for the configured Web Console port."
+msgstr ""
+
+msgid "Peer Limit Per Torrent"
+msgstr ""
+
+msgid "Peer Listening Port"
+msgstr ""
+
+msgid "Please wait while Transox service is being updated..."
+msgstr ""
+
+msgid "Please wait while firewall configuration is being applied..."
+msgstr ""
+
+msgid "Port Forwarding (UPnP / NAT-PMP)"
+msgstr ""
+
+msgid "Prefer encrypted"
+msgstr ""
+
+msgid "Prefer unencrypted"
+msgstr ""
+
+msgid "Random Peer Port On Start"
+msgstr ""
+
+msgid "Reloading firewall and applying network changes (%ds)..."
+msgstr ""
+
+msgid "Require encrypted"
+msgstr ""
+
+msgid "Run daemon as group"
+msgstr ""
+
+msgid "Run daemon as user"
+msgstr ""
+
+msgid "Scroll to Bottom"
+msgstr ""
+
+msgid "Scroll to Top"
+msgstr ""
+
+msgid "Seed Ratio Limit"
+msgstr ""
+
+msgid "Select an external USB drive, TF/SD card, or EMMC data storage partition (>= 4GB)."
+msgstr ""
+
+msgid "Service Status"
+msgstr ""
+
+msgid "Start Service"
+msgstr ""
+
+msgid "Starting Transox Service"
+msgstr ""
+
+msgid "Stop Service"
+msgstr ""
+
+msgid "Stopping Transox Service"
+msgstr ""
+
+msgid "System Log"
+msgstr ""
+
+msgid "System group for running the background downloader process."
+msgstr ""
+
+msgid "System user for running the background downloader process."
+msgstr ""
+
+msgid "The independent port used to access the Transox Web Management UI."
+msgstr ""
+
+msgid "Transox"
+msgstr ""
+
+msgid "Transox NOT RUNNING"
+msgstr ""
+
+msgid "Transox RUNNING"
+msgstr ""
+
+msgid "Transox is a lightweight BitTorrent client with an independent modern web management interface. All download, BitTorrent and bandwidth settings are managed directly inside the Web Console."
+msgstr ""
+
+msgid "Unable to read system log for Transox."
+msgstr ""
+
+msgid "Upload Slots Per Torrent"
+msgstr ""
+
+msgid "Upload Speed Limit"
+msgstr ""
+
+msgid "Watch Directory"
+msgstr ""
+
+msgid "Web Console Port"
+msgstr ""
+
+msgid "Web Login Password"
+msgstr ""
+
+msgid "Web Login Username"
+msgstr ""
+
+
+msgid "Configures the startup default download limit. Real-time dynamic limits can be adjusted directly in the Transox Web Console instantly."
+msgstr ""
+
+msgid "Configures the startup default upload limit. Real-time dynamic limits can be adjusted directly in the Transox Web Console instantly."
+msgstr ""
+
+msgid "Configures the startup default turtle speed mode. It can also be toggled instantly from the Web Console header."
+msgstr ""
+
+msgid "BTDownloader"
+msgstr ""
+
+msgid "Transox is a modern BitTorrent/PT downloader powered by the high-performance Transmission daemon with an independent Web Console."
+msgstr ""
+
+msgid "Transox is a lightweight BitTorrent download client powered by the Transmission engine, featuring an independent modern Web console. All download, BitTorrent and bandwidth settings are managed directly inside the Web Console."
+msgstr ""

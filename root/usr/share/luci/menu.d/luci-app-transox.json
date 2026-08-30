@@ -1,0 +1,13 @@
+{
+	"admin/services/transox": {
+		"title": "BTDownloader",
+		"action": {
+			"type": "view",
+			"path": "transox"
+		},
+		"depends": {
+			"acl": [ "luci-app-transox" ],
+			"uci": { "transmission": true }
+		}
+	}
+}

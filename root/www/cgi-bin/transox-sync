@@ -1,0 +1,124 @@
+#!/bin/sh
+#
+# Transox UCI <-> Web Session Synchronization Gateway
+# Copyright (C) 2026 permails <logo@permails.com>
+#
+
+printf "Content-Type: application/json; charset=UTF-8\r\n"
+printf "Access-Control-Allow-Origin: *\r\n"
+printf "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
+printf "Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n\r\n"
+
+if [ "$REQUEST_METHOD" = "OPTIONS" ]; then
+    exit 0
+fi
+
+# Read POST body only if CONTENT_LENGTH is set
+POST_BODY=""
+if [ "$REQUEST_METHOD" = "POST" ] && [ -n "$CONTENT_LENGTH" ] && [ "$CONTENT_LENGTH" -gt 0 ] 2>/dev/null; then
+    read -r -n "$CONTENT_LENGTH" POST_BODY 2>/dev/null || read -r POST_BODY 2>/dev/null
+    QUERY_STRING="$POST_BODY&$QUERY_STRING"
+fi
+
+# Parse parameters
+parse_param() {
+    local key="$1"
+    local raw
+    raw=$(echo "$QUERY_STRING" | grep -oE "(^|[&?])$key=[^&]*" | sed "s/.*$key=//")
+    printf '%b' "${raw//%/\\x}" 2>/dev/null || echo "$raw"
+}
+
+ACTION=$(parse_param "action")
+
+# 1. Sync speed limits from Web to UCI
+if [ "$ACTION" = "sync_speed" ] || [ "$ACTION" = "sync_session" ]; then
+    DOWN_LIMIT=$(parse_param "speed_limit_down")
+    UP_LIMIT=$(parse_param "speed_limit_up")
+    ALT_DOWN=$(parse_param "alt_speed_down")
+    ALT_UP=$(parse_param "alt_speed_up")
+    ALT_ENABLED=$(parse_param "alt_speed_enabled")
+    PEER_PORT=$(parse_param "peer_port")
+
+    [ -n "$DOWN_LIMIT" ] && {
+        uci -q set transmission.@transmission[0].speed_limit_down="$DOWN_LIMIT"
+        if [ "$DOWN_LIMIT" -gt 0 ] 2>/dev/null; then
+            uci -q set transmission.@transmission[0].speed_limit_down_enabled='true'
+        else
+            uci -q set transmission.@transmission[0].speed_limit_down_enabled='false'
+        fi
+    }
+
+    [ -n "$UP_LIMIT" ] && {
+        uci -q set transmission.@transmission[0].speed_limit_up="$UP_LIMIT"
+        if [ "$UP_LIMIT" -gt 0 ] 2>/dev/null; then
+            uci -q set transmission.@transmission[0].speed_limit_up_enabled='true'
+        else
+            uci -q set transmission.@transmission[0].speed_limit_up_enabled='false'
+        fi
+    }
+
+    [ -n "$ALT_DOWN" ] && uci -q set transmission.@transmission[0].alt_speed_down="$ALT_DOWN"
+    [ -n "$ALT_UP" ] && uci -q set transmission.@transmission[0].alt_speed_up="$ALT_UP"
+
+    if [ "$ALT_ENABLED" = "true" ] || [ "$ALT_ENABLED" = "1" ]; then
+        uci -q set transmission.@transmission[0].alt_speed_enabled='true'
+    elif [ "$ALT_ENABLED" = "false" ] || [ "$ALT_ENABLED" = "0" ]; then
+        uci -q set transmission.@transmission[0].alt_speed_enabled='false'
+    fi
+
+    [ -n "$PEER_PORT" ] && uci -q set transmission.@transmission[0].peer_port="$PEER_PORT"
+
+    # Also handle Web Auth sync if provided
+    AUTH_REQ=$(parse_param "auth_required")
+    AUTH_USER=$(parse_param "auth_user")
+    AUTH_PASS=$(parse_param "auth_pass")
+
+    if [ "$AUTH_REQ" = "1" ] || [ "$AUTH_REQ" = "true" ]; then
+        uci -q set transmission.@transmission[0].web_auth_enabled='1'
+        uci -q set transmission.@transmission[0].rpc_authentication_required='1'
+        [ -n "$AUTH_USER" ] && {
+            uci -q set transmission.@transmission[0].web_username="$AUTH_USER"
+            uci -q set transmission.@transmission[0].rpc_username="$AUTH_USER"
+        }
+        [ -n "$AUTH_PASS" ] && {
+            uci -q set transmission.@transmission[0].web_password="$AUTH_PASS"
+            uci -q set transmission.@transmission[0].rpc_password="$AUTH_PASS"
+        }
+    elif [ "$AUTH_REQ" = "0" ] || [ "$AUTH_REQ" = "false" ]; then
+        uci -q set transmission.@transmission[0].web_auth_enabled='0'
+        uci -q set transmission.@transmission[0].rpc_authentication_required='0'
+    fi
+
+    uci -q commit transmission
+    echo '{"success":true,"synced":true}'
+    exit 0
+fi
+
+# 2. Query current UCI speed limits and auth status
+if [ "$ACTION" = "get_uci" ]; then
+    DOWN_LIMIT=$(uci -q get transmission.@transmission[0].speed_limit_down)
+    DOWN_EN=$(uci -q get transmission.@transmission[0].speed_limit_down_enabled)
+    UP_LIMIT=$(uci -q get transmission.@transmission[0].speed_limit_up)
+    UP_EN=$(uci -q get transmission.@transmission[0].speed_limit_up_enabled)
+    ALT_DOWN=$(uci -q get transmission.@transmission[0].alt_speed_down)
+    ALT_UP=$(uci -q get transmission.@transmission[0].alt_speed_up)
+    ALT_EN=$(uci -q get transmission.@transmission[0].alt_speed_enabled)
+    PEER_PORT=$(uci -q get transmission.@transmission[0].peer_port)
+
+    cat <<EOF
+{
+  "success": true,
+  "speed_limit_down": "${DOWN_LIMIT:-0}",
+  "speed_limit_down_enabled": "${DOWN_EN:-false}",
+  "speed_limit_up": "${UP_LIMIT:-0}",
+  "speed_limit_up_enabled": "${UP_EN:-false}",
+  "alt_speed_down": "${ALT_DOWN:-50}",
+  "alt_speed_up": "${ALT_UP:-50}",
+  "alt_speed_enabled": "${ALT_EN:-false}",
+  "peer_port": "${PEER_PORT:-51413}"
+}
+EOF
+    exit 0
+fi
+
+echo '{"error":"Invalid action"}'

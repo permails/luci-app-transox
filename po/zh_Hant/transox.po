@@ -1,0 +1,327 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8
+Plural-Forms: nplurals=1; plural=0;
+Language: zh_Hant
+"
+
+msgid "%s GB free / %s GB · %s"
+msgstr "%s GB 可用 / %s GB · %s"
+
+msgid "(Current: LAN only, port %s closed)"
+msgstr "(目前狀態: 僅限區域網路)"
+
+msgid "(WAN port %s is open)"
+msgstr "(已放行外網存取: 連接埠 %s)"
+
+msgid "Advanced & Scheduling"
+msgstr "進階與排程"
+
+msgid "Alt Download Speed"
+msgstr "備用下載速限"
+
+msgid "Alt Speed Begin Time"
+msgstr "定時備用速限開始時間"
+
+msgid "Alt Speed End Time"
+msgstr "定時備用速限結束時間"
+
+msgid "Alt Upload Speed"
+msgstr "備用上傳速限"
+
+msgid "Append .part to incomplete files"
+msgstr "未完成檔案新增 .part 後綴"
+
+msgid "Applying Firewall Configuration"
+msgstr "正在套用防火牆設定"
+
+msgid "Applying service configuration (%ds)..."
+msgstr "正在套用服務設定 (%ds)..."
+
+msgid "Automatically start added torrents"
+msgstr "新增任務後自動開始下載"
+
+msgid "Bandwidth & Peers"
+msgstr "傳輸與速限"
+
+msgid "Cache Size in MB"
+msgstr "磁碟快取大小 (MB)"
+
+msgid "Clear View"
+msgstr "清除日誌"
+
+msgid "Close Firewall Port"
+msgstr "關閉防火牆連接埠"
+
+msgid "Collecting data..."
+msgstr "正在收集資料..."
+
+msgid "Config file directory"
+msgstr "設定檔目錄"
+
+msgid "Custom Path"
+msgstr "自訂路徑"
+
+msgid "Custom Web UI directory"
+msgstr "自訂 Web UI 目錄"
+
+msgid "Custom directory path for third-party Web UI (e.g. Transox Web Control or Flood)."
+msgstr "自訂第三方 Web UI 路徑（例如 Transox Web Control 或 Flood）。"
+
+msgid "Debug"
+msgstr "除錯"
+
+msgid "Disk Preallocation"
+msgstr "磁碟空間預分配"
+
+msgid "Download Speed Limit"
+msgstr "下載速限上限"
+
+msgid "Download directory"
+msgstr "下載目錄"
+
+msgid "Enable Alternative Speed Limit"
+msgstr "啟用備用速限模式"
+
+msgid "Enable Alternative Speed Timing"
+msgstr "啟用定時備用速限"
+
+msgid "Enable DHT"
+msgstr "啟用 DHT 網路"
+
+msgid "Enable Download Queue"
+msgstr "啟用下載佇列"
+
+msgid "Enable Download Speed Limit"
+msgstr "啟用下載速限"
+
+msgid "Enable Idle Seeding Limit"
+msgstr "啟用閒置做種限制"
+
+msgid "Enable Incomplete Directory"
+msgstr "啟用未完成暫存目錄"
+
+msgid "Enable Local Peer Discovery (LPD)"
+msgstr "啟用本地使用者探索 (LPD)"
+
+msgid "Enable Peer Exchange (PEX)"
+msgstr "啟用使用者交換 (PEX)"
+
+msgid "Enable Seed Queue"
+msgstr "啟用做種佇列"
+
+msgid "Enable Seed Ratio Limit"
+msgstr "啟用分享率限制"
+
+msgid "Enable Upload Speed Limit"
+msgstr "啟用上傳速限"
+
+msgid "Enable Watch Directory"
+msgstr "啟用種子監控目錄"
+
+msgid "Enable µTP Protocol"
+msgstr "啟用 µTP 傳輸協定"
+
+msgid "Encryption Mode"
+msgstr "傳輸加密偏好"
+
+msgid "Error"
+msgstr "錯誤"
+
+msgid "Fast"
+msgstr "快速"
+
+msgid "Filter keywords..."
+msgstr "篩選關鍵字..."
+
+msgid "Filter: "
+msgstr "篩選: "
+
+msgid "Firewall Access"
+msgstr "防火牆外網存取"
+
+msgid "Full"
+msgstr "完整"
+
+msgid "General Settings"
+msgstr "一般設定"
+
+msgid "Global Peer Limit"
+msgstr "全域連線數限制"
+
+msgid "Idle Seeding Limit (Minutes)"
+msgstr "閒置做種逾時 (分鐘)"
+
+msgid "Incomplete Directory"
+msgstr "未完成檔案存放目錄"
+
+msgid "Independent password for logging in to the Web Console."
+msgstr "用於登入 Web 主控台的獨立密碼。"
+
+msgid "Independent username for logging in to the Web Console."
+msgstr "用於登入 Web 主控台的獨立使用者名稱。"
+
+msgid "Info"
+msgstr "資訊"
+
+msgid "Max Active Downloads"
+msgstr "最大作用中下載數"
+
+msgid "Max Active Seeds"
+msgstr "最大作用中做種數"
+
+msgid "Message Logging Level"
+msgstr "日誌詳細等級"
+
+msgid "Minutes from midnight (0-1439)"
+msgstr "從午夜零點起的分鐘數 (0-1439)"
+
+msgid "No log entries recorded."
+msgstr "尚無日誌記錄。"
+
+msgid "No storage partition >= 4GB detected. Please connect a USB drive, TF/SD card, or external hard drive."
+msgstr "未偵測到大於 4GB 的儲存裝置。請插入隨身碟、記憶卡或掛載外接硬碟。"
+
+msgid "None"
+msgstr "無"
+
+msgid "None (No storage partition >= 4GB found)"
+msgstr "無（未偵測到大於 4GB 的儲存裝置）"
+
+msgid "Off"
+msgstr "關閉"
+
+msgid "Open Firewall Port"
+msgstr "開放防火牆連接埠"
+
+msgid "Open Web Interface"
+msgstr "開啟 Web 介面"
+
+msgid "Open or close external remote WAN access for the configured Web Console port."
+msgstr "開啟或關閉外網（WAN）對目前 Web 主控台連接埠的遠端存取。"
+
+msgid "Peer Limit Per Torrent"
+msgstr "單任務連線數限制"
+
+msgid "Peer Listening Port"
+msgstr "BT 監聽連接埠"
+
+msgid "Please wait while Transox service is being updated..."
+msgstr "請稍候，正在更新 Transox 服務狀態..."
+
+msgid "Please wait while firewall configuration is being applied..."
+msgstr "請稍候，正在套用防火牆規則..."
+
+msgid "Port Forwarding (UPnP / NAT-PMP)"
+msgstr "連接埠轉發 (UPnP / NAT-PMP)"
+
+msgid "Prefer encrypted"
+msgstr "優先加密"
+
+msgid "Prefer unencrypted"
+msgstr "優先不加密"
+
+msgid "Random Peer Port On Start"
+msgstr "啟動時隨機 BT 連接埠"
+
+msgid "Reloading firewall and applying network changes (%ds)..."
+msgstr "正在重新載入防火牆並套用網路變更 (%d秒)..."
+
+msgid "Require encrypted"
+msgstr "強制加密"
+
+msgid "Run daemon as group"
+msgstr "執行群組"
+
+msgid "Run daemon as user"
+msgstr "執行使用者"
+
+msgid "Scroll to Bottom"
+msgstr "捲動至底部"
+
+msgid "Scroll to Top"
+msgstr "捲動至頂部"
+
+msgid "Seed Ratio Limit"
+msgstr "最大分享率限制"
+
+msgid "Select an external USB drive, TF/SD card, or EMMC data storage partition (>= 4GB)."
+msgstr "請選擇外接隨身碟、記憶卡或 EMMC 本機儲存分割區（>= 4GB）。"
+
+msgid "Service Status"
+msgstr "服務狀態"
+
+msgid "Start Service"
+msgstr "啟動服務"
+
+msgid "Starting Transox Service"
+msgstr "正在啟動 Transox 服務"
+
+msgid "Stop Service"
+msgstr "停止服務"
+
+msgid "Stopping Transox Service"
+msgstr "正在停止 Transox 服務"
+
+msgid "System Log"
+msgstr "系統日誌"
+
+msgid "System group for running the background downloader process."
+msgstr "執行 Transox 背景下載程序的系統群組。"
+
+msgid "System user for running the background downloader process."
+msgstr "執行 Transox 背景下載程序的系統使用者。"
+
+msgid "The independent port used to access the Transox Web Management UI."
+msgstr "用於存取 Transox Web 管理介面的獨立連接埠。"
+
+msgid "Transox"
+msgstr "Transox"
+
+msgid "Transox NOT RUNNING"
+msgstr "Transox 未執行"
+
+msgid "Transox RUNNING"
+msgstr "Transox 執行中"
+
+msgid "Transox is a lightweight BitTorrent client with an independent modern web management interface. All download, BitTorrent and bandwidth settings are managed directly inside the Web Console."
+msgstr "Transox 是輕量級 BitTorrent 下載用戶端，配備了獨立的現代化 Web 主控台。所有下載、BT 協定與速限設定均可直接在 Web 端管理。"
+
+msgid "Unable to read system log for Transox."
+msgstr "無法讀取 Transox 系統日誌。"
+
+msgid "Upload Slots Per Torrent"
+msgstr "單任務上傳槽數"
+
+msgid "Upload Speed Limit"
+msgstr "上傳速限上限"
+
+msgid "Watch Directory"
+msgstr "種子監控自動下載目錄"
+
+msgid "Web Console Port"
+msgstr "Web 主控台連接埠"
+
+msgid "Web Login Password"
+msgstr "Web 登入密碼"
+
+msgid "Web Login Username"
+msgstr "Web 登入使用者名稱"
+
+
+msgid "Configures the startup default download limit. Real-time dynamic limits can be adjusted directly in the Transox Web Console instantly."
+msgstr "設定服務啟動時的預設下載速限。日常動態速限可直接在 Transox Web 主控台即時調節。"
+
+msgid "Configures the startup default upload limit. Real-time dynamic limits can be adjusted directly in the Transox Web Console instantly."
+msgstr "設定服務啟動時的預設上傳速限。日常動態速限可直接在 Transox Web 主控台即時調節。"
+
+msgid "Configures the startup default turtle speed mode. It can also be toggled instantly from the Web Console header."
+msgstr "設定服務啟動時的備用速限（烏龜模式）預設狀態。亦可在 Web 主控台頂端隨時即時切換。"
+
+msgid "BTDownloader"
+msgstr "BT下載器"
+
+msgid "Transox is a modern BitTorrent/PT downloader powered by the high-performance Transmission daemon with an independent Web Console."
+msgstr "Transox 是基於 Transmission 高效能核心構建的現代化 BitTorrent / PT 下載用戶端，擁有獨立的 Web 管理主控台。"
+
+msgid "Transox is a lightweight BitTorrent download client powered by the Transmission engine, featuring an independent modern Web console. All download, BitTorrent and bandwidth settings are managed directly inside the Web Console."
+msgstr "Transox 是一個輕量級 BitTorrent 下載用戶端，基於 Transmission 核心驅動，配備了獨立的現代化 Web 主控台。所有下載、BT 協議與限速設定均可直接在 Web 端管理。"

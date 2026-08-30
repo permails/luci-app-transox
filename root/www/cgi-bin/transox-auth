@@ -1,0 +1,69 @@
+#!/bin/sh
+#
+# Transmission Web Authentication Endpoint
+# Copyright (C) 2026 permails <logo@permails.com>
+#
+
+printf "Content-Type: application/json; charset=UTF-8\r\n"
+printf "Access-Control-Allow-Origin: *\r\n"
+printf "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
+printf "Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n\r\n"
+
+if [ "$REQUEST_METHOD" = "OPTIONS" ]; then
+    exit 0
+fi
+
+# Get UCI Auth & Language configuration
+AUTH_REQUIRED=$(uci -q get transmission.main.web_auth_enabled 2>/dev/null || uci -q get transmission.@transmission[0].web_auth_enabled 2>/dev/null || echo "1")
+SYS_USER=$(uci -q get transmission.main.web_username 2>/dev/null || uci -q get transmission.@transmission[0].web_username 2>/dev/null || echo "admin")
+SYS_PASS=$(uci -q get transmission.main.web_password 2>/dev/null || uci -q get transmission.@transmission[0].web_password 2>/dev/null || echo "admin")
+SYS_LANG=$(uci -q get luci.main.lang 2>/dev/null || echo "auto")
+
+QUERY_ACTION=$(echo "$QUERY_STRING" | grep -o 'action=[^&]*' | cut -d= -f2)
+
+if [ "$QUERY_ACTION" = "status" ] || [ "$QUERY_ACTION" = "check" ]; then
+    # Return auth status & system language
+    echo "{\"authRequired\":$([ "$AUTH_REQUIRED" = "1" ] && echo "true" || echo "false"),\"defaultUser\":\"$SYS_USER\",\"sysLang\":\"$SYS_LANG\"}"
+    exit 0
+fi
+
+if [ "$QUERY_ACTION" = "login" ]; then
+    BODY=""
+    if [ -n "$CONTENT_LENGTH" ] && [ "$CONTENT_LENGTH" -gt 0 ] 2>/dev/null; then
+        read -r -n "$CONTENT_LENGTH" BODY 2>/dev/null || read -r BODY 2>/dev/null
+    fi
+    # Parse JSON or form post
+    REQ_USER=$(echo "$BODY" | grep -o '"username":"[^"]*"' | cut -d'"' -f4)
+    REQ_PASS=$(echo "$BODY" | grep -o '"password":"[^"]*"' | cut -d'"' -f4)
+
+    if [ -z "$REQ_USER" ] && [ -n "$HTTP_AUTHORIZATION" ]; then
+        TOKEN=$(echo "$HTTP_AUTHORIZATION" | sed -e 's/^[Bb]earer //g' -e 's/^[Bb]asic //g')
+        DECODED=$(echo "$TOKEN" | base64 -d 2>/dev/null)
+        REQ_USER=$(echo "$DECODED" | cut -d: -f1)
+        REQ_PASS=$(echo "$DECODED" | cut -d: -f2)
+    fi
+
+    client_ip="$HTTP_X_FORWARDED_FOR"
+    [ -z "$client_ip" ] && client_ip="$HTTP_X_REAL_IP"
+    [ -z "$client_ip" ] && client_ip="$REMOTE_ADDR"
+    [ -z "$client_ip" ] && client_ip="127.0.0.1"
+    client_ip=$(echo "$client_ip" | cut -d, -f1 | tr -d ' ')
+
+    if [ "$AUTH_REQUIRED" != "1" ] || ( [ "$REQ_USER" = "$SYS_USER" ] && [ "$REQ_PASS" = "$SYS_PASS" ] ); then
+        TOKEN=$(printf "%s:%s" "$SYS_USER" "$SYS_PASS" | base64 | tr -d '\r\n')
+        echo "{\"success\":true,\"token\":\"$TOKEN\",\"username\":\"$SYS_USER\",\"ip\":\"$client_ip\"}"
+    else
+        now=$(date '+%Y-%m-%d %H:%M:%S')
+        printf "%s [TRANSOX-WEB] [IP:%s] [AUTH-FAILED] User '%s' login rejected (Invalid username or password)\n" "$now" "$client_ip" "$REQ_USER" >> /var/log/transox.log 2>/dev/null
+        logger -t transox "[WEB] [IP:$client_ip] [AUTH-FAILED] User '$REQ_USER' login rejected" 2>/dev/null
+        echo "{\"success\":false,\"error\":\"Invalid username or password\",\"ip\":\"$client_ip\"}"
+    fi
+    exit 0
+fi
+
+if [ "$QUERY_ACTION" = "logout" ]; then
+    echo '{"success":true,"message":"Logged out"}'
+    exit 0
+fi
+
+echo '{"error":"Invalid action"}'

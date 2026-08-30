@@ -1,0 +1,213 @@
+#!/bin/sh
+#
+# Transox Service Lifecycle & Storage Probing Controller
+# Copyright (C) 2026 permails <logo@permails.com>
+#
+
+ACTION="$1"
+WEB_STORAGE_JSON="/usr/share/transox/public_html/storage.json"
+
+generate_storage_json() {
+    mkdir -p "$(dirname "$WEB_STORAGE_JSON")" 2>/dev/null
+    df -k | awk '
+    BEGIN {
+        printf "[";
+        first = 1;
+    }
+    NR > 1 {
+        total = $2; avail = $4; mount = $6; fs = $1;
+        if (mount ~ /^(\/rom|\/tmp|\/overlay|\/dev|\/sys|\/proc|\/run|\/var|\/opt|\/opt\/.*)/ || mount == "/") next;
+        if (fs ~ /^(overlay|tmpfs|none|devpts)/) next;
+        if (total >= 4194304) {
+            totalGB = sprintf("%.1f", total / 1048576);
+            availGB = sprintf("%.1f", avail / 1048576);
+            targetDir = mount "/download";
+            
+            typeTag = "Storage";
+            if (mount ~ /hdd/ || fs ~ /nvme/ || fs ~ /sd[a-z][0-9]/) typeTag = "HDD";
+            else if (mount ~ /udisk/) typeTag = "U-Disk";
+            else if (mount ~ /emmc/ || fs ~ /mmcblk/) typeTag = "EMMC";
+
+            label = sprintf("%s (%s GB free · %s)", targetDir, availGB, typeTag);
+
+            if (!first) printf ",";
+            printf "\n  {\"targetDir\":\"%s\",\"mount\":\"%s\",\"fs\":\"%s\",\"totalGB\":\"%s\",\"availGB\":\"%s\",\"typeTag\":\"%s\",\"label\":\"%s\"}",
+                   targetDir, mount, fs, totalGB, availGB, typeTag, label;
+            first = 0;
+        }
+    }
+    END {
+        printf "\n]\n";
+    }' > "$WEB_STORAGE_JSON" 2>/dev/null
+}
+
+detect_best_storage() {
+    df -k | awk '
+    NR > 1 {
+        total = $2; avail = $4; mount = $6; fs = $1;
+        if (mount ~ /^(\/rom|\/tmp|\/overlay|\/dev|\/sys|\/proc|\/run|\/var|\/opt|\/opt\/.*)/ || mount == "/") next;
+        if (fs ~ /^(overlay|tmpfs|none|devpts)/) next;
+        if (total >= 4194304) {
+            print mount "/download";
+            exit;
+        }
+    }'
+}
+
+sync_web_ssl_cert() {
+    local cert=""
+    local key=""
+    local target_cert="/etc/ssl/transox.crt"
+    local target_key="/etc/ssl/transox.key"
+
+    mkdir -p /etc/ssl 2>/dev/null
+
+    # 1. Inspect Nginx UCI SSL configuration
+    if [ -f /etc/config/nginx ]; then
+        cert=$(uci -q get nginx._lan.ssl_certificate 2>/dev/null || uci -q get nginx.main.ssl_certificate 2>/dev/null)
+        key=$(uci -q get nginx._lan.ssl_certificate_key 2>/dev/null || uci -q get nginx.main.ssl_certificate_key 2>/dev/null)
+        if [ -z "$cert" ]; then
+            for s in $(uci -q show nginx 2>/dev/null | grep '\.ssl_certificate=' | cut -d. -f2 | cut -d= -f1 | sort -u); do
+                cert=$(uci -q get nginx."$s".ssl_certificate 2>/dev/null)
+                key=$(uci -q get nginx."$s".ssl_certificate_key 2>/dev/null)
+                [ -n "$cert" ] && [ -n "$key" ] && break
+            done
+        fi
+    fi
+
+    # 2. Inspect uhttpd UCI SSL configuration
+    if [ -z "$cert" ] && [ -f /etc/config/uhttpd ]; then
+        cert=$(uci -q get uhttpd.main.cert 2>/dev/null || uci -q get uhttpd.@uhttpd[0].cert 2>/dev/null)
+        key=$(uci -q get uhttpd.main.key 2>/dev/null || uci -q get uhttpd.@uhttpd[0].key 2>/dev/null)
+    fi
+
+    # 3. Check fallback system certs
+    [ -z "$cert" ] && [ -f /etc/nginx/conf.d/_lan.crt ] && cert="/etc/nginx/conf.d/_lan.crt" && key="/etc/nginx/conf.d/_lan.key"
+    [ -z "$cert" ] && [ -f /etc/uhttpd.crt ] && cert="/etc/uhttpd.crt" && key="/etc/uhttpd.key"
+
+    local prev_target=""
+    [ -L "$target_cert" ] && prev_target=$(readlink "$target_cert" 2>/dev/null)
+
+    # 4. If Web server has HTTPS configured & cert files exist on disk -> Follow web server's cert
+    if [ -n "$cert" ] && [ -n "$key" ] && [ -f "$cert" ] && [ -f "$key" ]; then
+        if [ "$prev_target" != "$cert" ] || [ ! -e "$target_cert" ] || [ ! -L "$target_cert" ]; then
+            rm -f "$target_cert" "$target_key" 2>/dev/null
+            ln -sf "$cert" "$target_cert" 2>/dev/null
+            ln -sf "$key" "$target_key" 2>/dev/null
+            /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/uhttpd reload >/dev/null 2>&1
+        fi
+    else
+        # Web server has NO HTTPS -> Self-generate dedicated Transox SSL certificate
+        if [ ! -f "$target_cert" ] || [ ! -f "$target_key" ] || [ ! -s "$target_cert" ]; then
+            rm -f "$target_cert" "$target_key" 2>/dev/null
+            if command -v openssl >/dev/null 2>&1; then
+                openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+                    -keyout "$target_key" -out "$target_cert" \
+                    -subj "/C=CN/ST=OpenWrt/L=LAN/O=Transox/CN=openwrt.lan" >/dev/null 2>&1
+            elif command -v px5g >/dev/null 2>&1; then
+                px5g selfsigned -der -days 3650 -newkey rsa:2048 -key "$target_key" -out "$target_cert" >/dev/null 2>&1
+            fi
+            /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/uhttpd reload >/dev/null 2>&1
+        fi
+    fi
+}
+
+prepare_env() {
+    sync_web_ssl_cert
+    generate_storage_json
+
+    DIR=$(uci -q get transmission.@transmission[0].download_dir 2>/dev/null)
+    REAL_STORAGE=$(detect_best_storage)
+
+    # If unconfigured or points to invalid/RAM path or unmounted path, strictly force to best real storage partition
+    if [ -z "$DIR" ] || echo "$DIR" | grep -Eq '^/tmp|^/var/etc' || [ ! -d "$(dirname "$DIR")" ]; then
+        if [ -n "$REAL_STORAGE" ]; then
+            DIR="$REAL_STORAGE"
+            uci -q set transmission.@transmission[0].download_dir="$DIR"
+            uci -q commit transmission
+        fi
+    fi
+
+    [ -z "$DIR" ] && DIR="/tmp/transmission/done"
+
+    CONFIG_DIR=$(uci -q get transmission.@transmission[0].config_dir 2>/dev/null)
+    [ -z "$CONFIG_DIR" ] && CONFIG_DIR="/tmp/transmission"
+    USER=$(uci -q get transmission.@transmission[0].user 2>/dev/null)
+    [ -z "$USER" ] && USER="transmission"
+    GROUP=$(uci -q get transmission.@transmission[0].group 2>/dev/null)
+    [ -z "$GROUP" ] && GROUP="transmission"
+
+    mkdir -p "$DIR" "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" 2>/dev/null
+    chown -R "$USER:$GROUP" "$DIR" "$CONFIG_DIR" 2>/dev/null || chmod -R 777 "$DIR" "$CONFIG_DIR" 2>/dev/null
+
+    # Enforce mandatory Web Auth credentials and internal loopback isolation
+    WEB_USER=$(uci -q get transmission.@transmission[0].web_username 2>/dev/null)
+    [ -z "$WEB_USER" ] && WEB_USER="admin"
+    WEB_PASS=$(uci -q get transmission.@transmission[0].web_password 2>/dev/null)
+    if [ -z "$WEB_PASS" ]; then
+        WEB_PASS=$(hexdump -n 4 -e '1/1 "%02x"' /dev/urandom 2>/dev/null)
+        [ -z "$WEB_PASS" ] && WEB_PASS=$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 8)
+        [ -z "$WEB_PASS" ] && WEB_PASS="pass$(date +%s | cut -c 7-10)"
+        uci -q set transmission.@transmission[0].web_password="$WEB_PASS"
+    fi
+
+    uci -q set transmission.@transmission[0].web_auth_enabled='1'
+    uci -q set transmission.@transmission[0].rpc_authentication_required='1'
+    uci -q set transmission.@transmission[0].web_username="$WEB_USER"
+    uci -q set transmission.@transmission[0].rpc_username="$WEB_USER"
+    uci -q set transmission.@transmission[0].web_password="$WEB_PASS"
+    uci -q set transmission.@transmission[0].rpc_password="$WEB_PASS"
+
+    # Strictly bind raw RPC daemon to local loopback 127.0.0.1 on internal port 9090
+    uci -q set transmission.@transmission[0].rpc_bind_address='127.0.0.1'
+    uci -q set transmission.@transmission[0].rpc_port='9090'
+    uci -q commit transmission
+}
+
+case "$ACTION" in
+    start)
+        prepare_env
+        uci -q set transmission.@transmission[0].enabled='1'
+        uci -q commit transmission
+        /etc/init.d/transmission enable >/dev/null 2>&1
+        /etc/init.d/transmission restart >/dev/null 2>&1
+        /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/uhttpd reload >/dev/null 2>&1
+        sleep 1
+        if /etc/init.d/transmission status 2>/dev/null | grep -q "running"; then
+            echo '{"success":true,"running":true}'
+        else
+            echo '{"success":false,"running":false}'
+        fi
+        ;;
+    stop)
+        uci -q set transmission.@transmission[0].enabled='0'
+        uci -q commit transmission
+        /etc/init.d/transmission disable >/dev/null 2>&1
+        /etc/init.d/transmission stop >/dev/null 2>&1
+        echo '{"success":true,"running":false}'
+        ;;
+    restart)
+        prepare_env
+        /etc/init.d/transmission restart >/dev/null 2>&1
+        /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/uhttpd reload >/dev/null 2>&1
+        echo '{"success":true}'
+        ;;
+    status)
+        if /etc/init.d/transmission status 2>/dev/null | grep -q "running"; then
+            echo '{"running":true}'
+        else
+            echo '{"running":false}'
+        fi
+        ;;
+    probe-storage)
+        generate_storage_json
+        cat "$WEB_STORAGE_JSON" 2>/dev/null || echo "[]"
+        ;;
+    sync-cert)
+        sync_web_ssl_cert
+        echo '{"success":true}'
+        ;;
+    *)
+        echo '{"error":"invalid action"}'
+        ;;
+esac

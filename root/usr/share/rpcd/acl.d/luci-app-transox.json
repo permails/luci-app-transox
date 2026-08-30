@@ -1,0 +1,22 @@
+{
+	"luci-app-transox": {
+		"description": "Grant UCI and system access for luci-app-transox",
+		"read": {
+			"ubus": {
+				"service": [ "list" ]
+			},
+			"file": {
+				"/bin/df": [ "exec" ],
+				"/etc/passwd": [ "read" ],
+				"/sbin/logread": [ "exec" ],
+				"/usr/bin/transox-firewall": [ "exec" ],
+				"/usr/bin/transox-service": [ "exec" ],
+				"/usr/share/transox/public_html/index.html": [ "read" ]
+			},
+			"uci": [ "transmission", "firewall", "luci" ]
+		},
+		"write": {
+			"uci": [ "transmission", "firewall" ]
+		}
+	}
+}

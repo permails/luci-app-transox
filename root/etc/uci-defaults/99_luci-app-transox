@@ -1,0 +1,126 @@
+#!/bin/sh
+#
+# Transmission UCI Default Configuration & Storage Auto-detection
+# Copyright (C) 2026 permails <logo@permails.com>
+#
+
+detect_best_storage() {
+    df -k | awk '
+    NR > 1 {
+        total = $2; avail = $4; mount = $6; fs = $1;
+        if (mount ~ /^(\/rom|\/tmp|\/overlay|\/dev|\/sys|\/proc|\/run|\/var|\/opt|\/opt\/.*)/ || mount == "/") next;
+        if (fs ~ /^(overlay|tmpfs|none|devpts)/) next;
+        if (total >= 4194304) {
+            print mount "/download";
+            exit;
+        }
+    }'
+}
+
+DIR=$(uci -q get transmission.@transmission[0].download_dir)
+if [ -z "$DIR" ] || echo "$DIR" | grep -Eq '^/tmp|^/var/etc'; then
+    REAL_STORAGE=$(detect_best_storage)
+    if [ -n "$REAL_STORAGE" ]; then
+        uci -q set transmission.@transmission[0].download_dir="$REAL_STORAGE"
+        uci -q commit transmission
+        mkdir -p "$REAL_STORAGE" 2>/dev/null
+    fi
+fi
+
+# Default security settings: Bind RPC only to 127.0.0.1 on port 9090 and enable Web Auth
+uci -q set transmission.@transmission[0].rpc_bind_address='127.0.0.1'
+uci -q set transmission.@transmission[0].rpc_port='9090'
+[ -z "$(uci -q get transmission.@transmission[0].web_port)" ] && uci -q set transmission.@transmission[0].web_port='9091'
+uci -q set transmission.@transmission[0].web_auth_enabled='1'
+uci -q set transmission.@transmission[0].rpc_authentication_required='1'
+
+[ -z "$(uci -q get transmission.@transmission[0].web_username)" ] && uci -q set transmission.@transmission[0].web_username='admin'
+[ -z "$(uci -q get transmission.@transmission[0].rpc_username)" ] && uci -q set transmission.@transmission[0].rpc_username='admin'
+
+# Admin password initialization: Generate 8-character random password on first boot
+WEB_PASS=$(uci -q get transmission.@transmission[0].web_password)
+if [ -z "$WEB_PASS" ]; then
+    RAND_PASS=$(hexdump -n 4 -e '1/1 "%02x"' /dev/urandom 2>/dev/null)
+    [ -z "$RAND_PASS" ] && RAND_PASS=$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 8)
+    [ -z "$RAND_PASS" ] && RAND_PASS="pass$(date +%s | cut -c 7-10)"
+    uci -q set transmission.@transmission[0].web_password="$RAND_PASS"
+    uci -q set transmission.@transmission[0].rpc_password="$RAND_PASS"
+fi
+uci -q commit transmission
+/usr/bin/transox-service probe-storage >/dev/null 2>&1
+
+# Dynamically follow Web Server's configured SSL Certificate (Nginx / uhttpd)
+sync_web_ssl_cert() {
+    local cert=""
+    local key=""
+
+    if [ -f /etc/config/nginx ]; then
+        cert=$(uci -q get nginx._lan.ssl_certificate 2>/dev/null || uci -q get nginx.main.ssl_certificate 2>/dev/null)
+        key=$(uci -q get nginx._lan.ssl_certificate_key 2>/dev/null || uci -q get nginx.main.ssl_certificate_key 2>/dev/null)
+        if [ -z "$cert" ]; then
+            for s in $(uci -q show nginx 2>/dev/null | grep '\.ssl_certificate=' | cut -d. -f2 | cut -d= -f1 | sort -u); do
+                cert=$(uci -q get nginx."$s".ssl_certificate 2>/dev/null)
+                key=$(uci -q get nginx."$s".ssl_certificate_key 2>/dev/null)
+                [ -n "$cert" ] && [ -n "$key" ] && break
+            done
+        fi
+    fi
+
+    if [ -z "$cert" ] && [ -f /etc/config/uhttpd ]; then
+        cert=$(uci -q get uhttpd.main.cert 2>/dev/null || uci -q get uhttpd.@uhttpd[0].cert 2>/dev/null)
+        key=$(uci -q get uhttpd.main.key 2>/dev/null || uci -q get uhttpd.@uhttpd[0].key 2>/dev/null)
+    fi
+
+    [ -z "$cert" ] && [ -f /etc/nginx/conf.d/_lan.crt ] && cert="/etc/nginx/conf.d/_lan.crt" && key="/etc/nginx/conf.d/_lan.key"
+    [ -z "$cert" ] && [ -f /etc/uhttpd.crt ] && cert="/etc/uhttpd.crt" && key="/etc/uhttpd.key"
+
+    local target_cert="/etc/ssl/transox.crt"
+    local target_key="/etc/ssl/transox.key"
+    mkdir -p /etc/ssl 2>/dev/null
+
+    if [ -n "$cert" ] && [ -n "$key" ] && [ -f "$cert" ] && [ -f "$key" ]; then
+        rm -f "$target_cert" "$target_key" 2>/dev/null
+        ln -sf "$cert" "$target_cert" 2>/dev/null
+        ln -sf "$key" "$target_key" 2>/dev/null
+    else
+        if [ ! -f "$target_cert" ] || [ ! -f "$target_key" ] || [ ! -s "$target_cert" ]; then
+            rm -f "$target_cert" "$target_key" 2>/dev/null
+            if command -v openssl >/dev/null 2>&1; then
+                openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+                    -keyout "$target_key" -out "$target_cert" \
+                    -subj "/C=CN/ST=OpenWrt/L=LAN/O=Transox/CN=openwrt.lan" >/dev/null 2>&1
+            elif command -v px5g >/dev/null 2>&1; then
+                px5g selfsigned -der -days 3650 -newkey rsa:2048 -key "$target_key" -out "$target_cert" >/dev/null 2>&1
+            fi
+        fi
+    fi
+}
+sync_web_ssl_cert
+
+# Ensure web directory compatibility for uhttpd & nginx
+mkdir -p /www/transmission 2>/dev/null
+ln -sf /usr/share/transox/public_html /www/transmission/web 2>/dev/null
+mkdir -p /www/transox 2>/dev/null
+ln -sf /usr/share/transox/public_html /www/transox/web 2>/dev/null
+ln -sf /www/cgi-bin /usr/share/transox/public_html/cgi-bin 2>/dev/null
+
+# If system uses uhttpd, create an isolated uhttpd instance for Transox
+# (100% isolated: dedicated home directory, dedicated port, zero interference with LuCI main page)
+if [ -f /etc/config/uhttpd ]; then
+    # Clean up any legacy listen_https on main instance if previously added
+    uci -q del_list uhttpd.main.listen_https='0.0.0.0:9091' 2>/dev/null
+    uci -q del_list uhttpd.main.listen_https='[::]:9091' 2>/dev/null
+
+    WEB_PORT=$(uci -q get transmission.@transmission[0].web_port 2>/dev/null || echo "9091")
+    uci -q delete uhttpd.transox 2>/dev/null
+    uci -q set uhttpd.transox=uhttpd
+    uci -q add_list uhttpd.transox.listen_https="0.0.0.0:${WEB_PORT}" 2>/dev/null
+    uci -q add_list uhttpd.transox.listen_https="[::]:${WEB_PORT}" 2>/dev/null
+    uci -q set uhttpd.transox.home='/usr/share/transox/public_html'
+    uci -q set uhttpd.transox.cert='/etc/ssl/transox.crt'
+    uci -q set uhttpd.transox.key='/etc/ssl/transox.key'
+    uci -q set uhttpd.transox.cgi_prefix='/cgi-bin'
+    uci -q commit uhttpd 2>/dev/null
+fi
+
+exit 0

@@ -1,0 +1,94 @@
+#!/bin/sh
+#
+# Dedicated Transmission Web & Daemon Log Endpoint
+# Copyright (C) 2026 permails <logo@permails.com>
+#
+
+printf "Content-Type: application/json; charset=UTF-8\r\n"
+printf "Access-Control-Allow-Origin: *\r\n\r\n"
+
+LOG_FILE="/var/log/transox.log"
+action="read"
+filter=""
+lines="500"
+msg=""
+
+# Read POST body only if CONTENT_LENGTH is set
+if [ "$REQUEST_METHOD" = "POST" ] && [ -n "$CONTENT_LENGTH" ] && [ "$CONTENT_LENGTH" -gt 0 ] 2>/dev/null; then
+    read -r -n "$CONTENT_LENGTH" post_data 2>/dev/null || read -r post_data 2>/dev/null
+    QUERY_STRING="$post_data&$QUERY_STRING"
+fi
+
+# Parse query string
+for param in $(echo "$QUERY_STRING" | tr '&' ' '); do
+    k=$(echo "${param%%=*}" | tr 'A-Z' 'a-z')
+    v="${param#*=}"
+    
+    case "$k" in
+        action) action="$v" ;;
+        filter) filter="$v" ;;
+        lines)  lines="$v" ;;
+        msg)    msg="$v" ;;
+    esac
+done
+
+# Action = clear
+if [ "$action" = "clear" ]; then
+    > "$LOG_FILE" 2>/dev/null
+    > "/var/log/transmission.log" 2>/dev/null
+    echo '{"success":true}'
+    exit 0
+fi
+
+# Action = write
+if [ "$action" = "write" ] && [ -n "$msg" ]; then
+    decoded=$(printf '%b' "${msg//%/\\x}" 2>/dev/null || echo "$msg")
+    
+    # Extract client IP
+    client_ip="$HTTP_X_FORWARDED_FOR"
+    [ -z "$client_ip" ] && client_ip="$HTTP_X_REAL_IP"
+    [ -z "$client_ip" ] && client_ip="$REMOTE_ADDR"
+    [ -z "$client_ip" ] && client_ip="127.0.0.1"
+    client_ip=$(echo "$client_ip" | cut -d, -f1 | tr -d ' ')
+
+    now=$(date '+%Y-%m-%d %H:%M:%S')
+    printf "%s [TRANSOX-WEB] [IP:%s] %s\n" "$now" "$client_ip" "$decoded" >> "$LOG_FILE" 2>/dev/null
+    logger -t transox "[WEB] [IP:$client_ip] $decoded" 2>/dev/null
+    echo "{\"success\":true,\"ip\":\"$client_ip\"}"
+    exit 0
+fi
+
+# Action = read
+clean_lines=$(echo "$lines" | sed 's/[^0-9]//g')
+clean_lines=${clean_lines:-500}
+
+TMP_LOG="/tmp/transox_view.log"
+> "$TMP_LOG"
+[ -f "$LOG_FILE" ] && cat "$LOG_FILE" >> "$TMP_LOG"
+
+# If log file is empty, try logread
+if [ ! -s "$TMP_LOG" ]; then
+    logread -e transox -l "$clean_lines" >> "$TMP_LOG" 2>/dev/null
+    logread -e transmission -l "$clean_lines" >> "$TMP_LOG" 2>/dev/null
+fi
+
+tail -n "$clean_lines" "$TMP_LOG" 2>/dev/null | awk '
+BEGIN {
+    printf "{\"success\":true,\"lines\":[";
+    first = 1;
+}
+{
+    if (length($0) == 0) next;
+    gsub(/\\/, "\\\\");
+    gsub(/"/, "\\\"");
+    gsub(/\r/, "");
+    if (!first) {
+        printf ",";
+    }
+    printf "\n  \"%s\"", $0;
+    first = 0;
+}
+END {
+    printf "\n]}\n";
+}'
+rm -f "$TMP_LOG" 2>/dev/null
