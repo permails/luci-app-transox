@@ -197,26 +197,8 @@ var CBITransoxStatusControl = form.DummyValue.extend({
 		container.addEventListener('click', function(ev) {
 			var openTarget = ev.target.closest('#btn_open_transox_web');
 			if (openTarget) {
-				ev.preventDefault();
-
-				// 1. Synchronously pre-allocate new tab (run in main gesture thread to prevent popup blocker)
-				var newWin = window.open('', '_blank');
-
-				// 2. Wait for server-side certificate check, symlink update, and web service reload
-				fs.exec('/usr/bin/transox-service', ['sync-cert']).then(function() {
-					// 3. Navigate tab to target URL only after server has completed reloading
-					if (newWin && !newWin.closed) {
-						newWin.location.href = webUrl;
-					} else {
-						window.location.href = webUrl;
-					}
-				}).catch(function() {
-					if (newWin && !newWin.closed) {
-						newWin.location.href = webUrl;
-					} else {
-						window.location.href = webUrl;
-					}
-				});
+				// Native link navigation via target="_blank" with concurrent background cert sync
+				fs.exec('/usr/bin/transox-service', ['sync-cert']).catch(function() {});
 				return;
 			}
 
