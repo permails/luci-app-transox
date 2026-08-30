@@ -470,11 +470,11 @@
     const rawTok = urlParams.get('token');
     localStorage.setItem('transox_token', rawTok);
     localStorage.setItem('transmission_token', rawTok);
-    let ssoUser = 'admin';
+    let ssoUser = 'transox';
     try {
       const decoded = decodeURIComponent(escape(atob(rawTok)));
       if (decoded.indexOf(':') !== -1) {
-        ssoUser = decoded.split(':')[0] || 'admin';
+        ssoUser = decoded.split(':')[0] || 'transox';
       }
     } catch(e) {}
     localStorage.setItem('transox_user', ssoUser);
@@ -721,7 +721,7 @@
       if (headerActions) headerActions.style.display = 'flex';
 
       if (window.__is_sso_login) {
-        const u = localStorage.getItem('transmission_user') || 'admin';
+        const u = localStorage.getItem('transmission_user') || 'transox';
         writeBackendLog(`[AUTH-SUCCESS] User '${u}' logged in successfully via LuCI SSO`);
         window.__is_sso_login = false;
       }
@@ -1516,7 +1516,7 @@
     }
 
     async function handleLogin() {
-      const u = (loginUser ? loginUser.value.trim() : '') || 'admin';
+      const u = (loginUser ? loginUser.value.trim() : '') || 'transox';
       const p = loginToken ? loginToken.value : '';
       if (!p) {
         if (loginError) {
@@ -1562,7 +1562,7 @@
     const btnLogout = document.getElementById('btn-logout');
     if (btnLogout) {
       btnLogout.addEventListener('click', () => {
-        const u = localStorage.getItem('transox_user') || localStorage.getItem('transmission_user') || 'admin';
+        const u = localStorage.getItem('transox_user') || localStorage.getItem('transmission_user') || 'transox';
         writeBackendLog(`[AUTH-LOGOUT] User '${u}' logged out and locked Web console`);
         state.token = '';
         state.authHeader = '';

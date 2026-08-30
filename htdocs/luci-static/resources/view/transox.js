@@ -153,8 +153,8 @@ var CBITransoxStatusControl = form.DummyValue.extend({
 			isRunningState = isRunning;
 
 			var webPort = uci.get('transmission', section_id, 'web_port') || '9091';
-			var webUser = uci.get('transmission', section_id, 'web_username') || 'admin';
-			var webPass = uci.get('transmission', section_id, 'web_password') || 'admin';
+			var webUser = uci.get('transmission', section_id, 'web_username') || 'transox';
+			var webPass = uci.get('transmission', section_id, 'web_password') || '';
 			var token = btoa(webUser + ':' + webPass);
 			var curLang = (window.L && window.L.env && window.L.env.lang) || uci.get('luci', 'main', 'lang') || document.documentElement.lang || 'auto';
 			
@@ -575,8 +575,8 @@ return view.extend({
 		o = s.taboption('general', form.Value, 'web_username', _('Web Login Username'),
 			_('Independent username for logging in to the Web Console.')
 		);
-		o.placeholder = 'admin';
-		o.default = 'admin';
+		o.placeholder = 'transox';
+		o.default = 'transox';
 
 		o = s.taboption('general', form.Value, 'web_password', _('Web Login Password'),
 			_('Independent password for logging in to the Web Console.')

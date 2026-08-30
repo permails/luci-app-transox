@@ -142,12 +142,20 @@ prepare_env() {
 
     # Enforce mandatory Web Auth credentials and internal loopback isolation
     WEB_USER=$(uci -q get transmission.@transmission[0].web_username 2>/dev/null)
-    [ -z "$WEB_USER" ] && WEB_USER="admin"
+    [ -z "$WEB_USER" ] && WEB_USER="transox"
     WEB_PASS=$(uci -q get transmission.@transmission[0].web_password 2>/dev/null)
     if [ -z "$WEB_PASS" ]; then
-        WEB_PASS=$(hexdump -n 4 -e '1/1 "%02x"' /dev/urandom 2>/dev/null)
-        [ -z "$WEB_PASS" ] && WEB_PASS=$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 8)
-        [ -z "$WEB_PASS" ] && WEB_PASS="pass$(date +%s | cut -c 7-10)"
+        RAND_BASE=""
+        [ -f /proc/sys/kernel/random/uuid ] && RAND_BASE=$(tr -dc 'a-zA-Z0-9' < /proc/sys/kernel/random/uuid 2>/dev/null | cut -c 1-9)
+        [ -z "$RAND_BASE" ] && RAND_BASE=$(hexdump -n 5 -e '1/1 "%02x"' /dev/urandom 2>/dev/null)
+        [ -z "$RAND_BASE" ] && RAND_BASE="tx$(date +%s | cut -c 5-10)"
+
+        SPEC_SET="@#\$%&*!"
+        SPEC_IDX=$(( $(hexdump -n 1 -e '1/1 "%u"' /dev/urandom 2>/dev/null || date +%s) % 7 + 1 ))
+        RAND_SPEC=$(echo "$SPEC_SET" | cut -c "$SPEC_IDX")
+        [ -z "$RAND_SPEC" ] && RAND_SPEC="@"
+
+        WEB_PASS="$(echo "$RAND_BASE" | cut -c 1-5)${RAND_SPEC}$(echo "$RAND_BASE" | cut -c 6-9)"
         uci -q set transmission.@transmission[0].web_password="$WEB_PASS"
     fi
 
