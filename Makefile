@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for Transox (BitTorrent Downloader)
-LUCI_DEPENDS:=+luci-base +transmission-daemon-openssl +curl
+LUCI_DEPENDS:=+luci-base +transmission-daemon +curl
 LUCI_PKGARCH:=all
 
 PKG_VERSION:=1.26.8
