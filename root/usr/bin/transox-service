@@ -7,6 +7,27 @@
 ACTION="$1"
 WEB_STORAGE_JSON="/usr/share/transox/public_html/storage.json"
 
+ensure_transmission_user() {
+    # Ensure transmission group exists
+    if ! grep -q '^transmission:' /etc/group 2>/dev/null; then
+        if command -v groupadd >/dev/null 2>&1; then
+            groupadd -g 224 -r transmission 2>/dev/null || groupadd -r transmission 2>/dev/null
+        else
+            echo "transmission:x:224:" >> /etc/group
+        fi
+    fi
+
+    # Ensure transmission user exists
+    if ! grep -q '^transmission:' /etc/passwd 2>/dev/null; then
+        if command -v useradd >/dev/null 2>&1; then
+            useradd -u 224 -g 224 -r -d /var/etc/transmission -s /bin/false transmission 2>/dev/null || \
+            useradd -r -s /bin/false transmission 2>/dev/null
+        else
+            echo "transmission:x:224:224:transmission:/var/etc/transmission:/bin/false" >> /etc/passwd
+        fi
+    fi
+}
+
 generate_storage_json() {
     mkdir -p "$(dirname "$WEB_STORAGE_JSON")" 2>/dev/null
     df -k | awk '
@@ -77,8 +98,8 @@ sync_web_ssl_cert() {
 
     # 2. Inspect uhttpd UCI SSL configuration
     if [ -z "$cert" ] && [ -f /etc/config/uhttpd ]; then
-        cert=$(uci -q get uhttpd.main.cert 2>/dev/null || uci -q get uhttpd.@uhttpd[0].cert 2>/dev/null)
-        key=$(uci -q get uhttpd.main.key 2>/dev/null || uci -q get uhttpd.@uhttpd[0].key 2>/dev/null)
+        cert=$(uci -q get uhttpd.main.cert 2>/dev/null || uhttpd.@uhttpd[0].cert 2>/dev/null)
+        key=$(uci -q get uhttpd.main.key 2>/dev/null || uhttpd.@uhttpd[0].key 2>/dev/null)
     fi
 
     # 3. Check fallback system certs
@@ -113,6 +134,8 @@ sync_web_ssl_cert() {
 }
 
 prepare_env() {
+    ensure_transmission_user
+
     [ ! -f /etc/config/transmission ] && touch /etc/config/transmission
     if ! uci -q get transmission.@transmission[0] >/dev/null 2>&1; then
         uci -q add transmission transmission >/dev/null 2>&1
@@ -140,21 +163,35 @@ prepare_env() {
         if [ -n "$REAL_STORAGE" ]; then
             DIR="$REAL_STORAGE"
             uci -q set transmission.@transmission[0].download_dir="$DIR"
-            uci -q commit transmission
         fi
     fi
 
     [ -z "$DIR" ] && DIR="/tmp/transmission/done"
 
     CONFIG_DIR=$(uci -q get transmission.@transmission[0].config_dir 2>/dev/null)
-    [ -z "$CONFIG_DIR" ] && CONFIG_DIR="/tmp/transmission"
+    [ -z "$CONFIG_DIR" ] && CONFIG_DIR="/etc/transmission"
+    uci -q set transmission.@transmission[0].config_dir="$CONFIG_DIR"
+
     USER=$(uci -q get transmission.@transmission[0].user 2>/dev/null)
     [ -z "$USER" ] && USER="transmission"
     GROUP=$(uci -q get transmission.@transmission[0].group 2>/dev/null)
     [ -z "$GROUP" ] && GROUP="transmission"
 
+    # Pre-create all required directories and files for transmission-daemon & ujail mounts
     mkdir -p "$DIR" "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" 2>/dev/null
+    touch "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
+    chmod 0755 "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" "$DIR" 2>/dev/null
+    chmod 0666 "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
     chown -R "$USER:$GROUP" "$DIR" "$CONFIG_DIR" 2>/dev/null || chmod -R 777 "$DIR" "$CONFIG_DIR" 2>/dev/null
+
+    # Set 85% memory percentage for ample 64-bit virtual memory allocation
+    uci -q set transmission.@transmission[0].mem_percentage='85'
+    uci -q set transmission.@transmission[0].config_overwrite='1'
+    uci -q set transmission.@transmission[0].rpc_enabled='1'
+    uci -q set transmission.@transmission[0].rpc_whitelist_enabled='0'
+    uci -q set transmission.@transmission[0].rpc_host_whitelist_enabled='0'
+    uci -q set transmission.@transmission[0].web_home='/usr/share/transox/public_html'
+    uci -q set transmission.@transmission[0].bind_address_ipv4='0.0.0.0'
 
     # Enforce mandatory Web Auth credentials and internal loopback isolation
     WEB_USER=$(uci -q get transmission.@transmission[0].web_username 2>/dev/null)
@@ -166,8 +203,8 @@ prepare_env() {
         [ -z "$RAND_BASE" ] && RAND_BASE=$(hexdump -n 5 -e '1/1 "%02x"' /dev/urandom 2>/dev/null)
         [ -z "$RAND_BASE" ] && RAND_BASE="tx$(date +%s | cut -c 5-10)"
 
-        SPEC_SET="@#\$%&*!"
-        SPEC_IDX=$(( $(hexdump -n 1 -e '1/1 "%u"' /dev/urandom 2>/dev/null || date +%s) % 7 + 1 ))
+        SPEC_SET="@#%*"
+        SPEC_IDX=$(( $(hexdump -n 1 -e '1/1 "%u"' /dev/urandom 2>/dev/null || date +%s) % 4 + 1 ))
         RAND_SPEC=$(echo "$SPEC_SET" | cut -c "$SPEC_IDX")
         [ -z "$RAND_SPEC" ] && RAND_SPEC="@"
 
@@ -210,8 +247,8 @@ case "$ACTION" in
         /etc/init.d/transmission enable >/dev/null 2>&1
         /etc/init.d/transmission restart >/dev/null 2>&1
         /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/uhttpd reload >/dev/null 2>&1
-        sleep 1
-        if /etc/init.d/transmission status 2>/dev/null | grep -q "running"; then
+        sleep 2
+        if pgrep -f "/usr/bin/transmission-daemon" >/dev/null 2>&1 || (/etc/init.d/transmission status 2>/dev/null | grep -q "running"); then
             echo '{"success":true,"running":true}'
         else
             echo '{"success":false,"running":false}'
@@ -231,7 +268,7 @@ case "$ACTION" in
         echo '{"success":true}'
         ;;
     status)
-        if /etc/init.d/transmission status 2>/dev/null | grep -q "running"; then
+        if pgrep -f "/usr/bin/transmission-daemon" >/dev/null 2>&1 || (/etc/init.d/transmission status 2>/dev/null | grep -q "running"); then
             echo '{"running":true}'
         else
             echo '{"running":false}'

@@ -4,6 +4,25 @@
 # Copyright (C) 2026 permails <logo@permails.com>
 #
 
+# Ensure transmission group exists
+if ! grep -q '^transmission:' /etc/group 2>/dev/null; then
+    if command -v groupadd >/dev/null 2>&1; then
+        groupadd -g 224 -r transmission 2>/dev/null || groupadd -r transmission 2>/dev/null
+    else
+        echo "transmission:x:224:" >> /etc/group
+    fi
+fi
+
+# Ensure transmission user exists
+if ! grep -q '^transmission:' /etc/passwd 2>/dev/null; then
+    if command -v useradd >/dev/null 2>&1; then
+        useradd -u 224 -g 224 -r -d /var/etc/transmission -s /bin/false transmission 2>/dev/null || \
+        useradd -r -s /bin/false transmission 2>/dev/null
+    else
+        echo "transmission:x:224:224:transmission:/var/etc/transmission:/bin/false" >> /etc/passwd
+    fi
+fi
+
 # Ensure transmission configuration file and section exist
 [ ! -f /etc/config/transmission ] && touch /etc/config/transmission
 if ! uci -q get transmission.@transmission[0] >/dev/null 2>&1; then
@@ -27,15 +46,45 @@ DIR=$(uci -q get transmission.@transmission[0].download_dir)
 if [ -z "$DIR" ] || echo "$DIR" | grep -Eq '^/tmp|^/var/etc'; then
     REAL_STORAGE=$(detect_best_storage)
     if [ -n "$REAL_STORAGE" ]; then
-        uci -q set transmission.@transmission[0].download_dir="$REAL_STORAGE"
+        DIR="$REAL_STORAGE"
+        uci -q set transmission.@transmission[0].download_dir="$DIR"
         uci -q commit transmission
         mkdir -p "$REAL_STORAGE" 2>/dev/null
     fi
 fi
 
+[ -z "$DIR" ] && DIR="/tmp/transmission/done"
+
+CONFIG_DIR=$(uci -q get transmission.@transmission[0].config_dir)
+[ -z "$CONFIG_DIR" ] && CONFIG_DIR="/etc/transmission"
+uci -q set transmission.@transmission[0].config_dir="$CONFIG_DIR"
+
+USER=$(uci -q get transmission.@transmission[0].user)
+[ -z "$USER" ] && USER="transmission"
+uci -q set transmission.@transmission[0].user="$USER"
+
+GROUP=$(uci -q get transmission.@transmission[0].group)
+[ -z "$GROUP" ] && GROUP="transmission"
+uci -q set transmission.@transmission[0].group="$GROUP"
+
+# Pre-create all directories and files required by transmission-daemon & ujail mounts
+mkdir -p "$DIR" "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" 2>/dev/null
+touch "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
+chmod 0755 "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" "$DIR" 2>/dev/null
+chmod 0666 "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
+chown -R "$USER:$GROUP" "$DIR" "$CONFIG_DIR" 2>/dev/null || chmod -R 777 "$DIR" "$CONFIG_DIR" 2>/dev/null
+
 # Default security settings: Bind RPC only to 127.0.0.1 on port 9090 and enable Web Auth
 uci -q set transmission.@transmission[0].rpc_bind_address='127.0.0.1'
 uci -q set transmission.@transmission[0].rpc_port='9090'
+uci -q set transmission.@transmission[0].mem_percentage='85'
+uci -q set transmission.@transmission[0].config_overwrite='1'
+uci -q set transmission.@transmission[0].rpc_enabled='1'
+uci -q set transmission.@transmission[0].rpc_whitelist_enabled='0'
+uci -q set transmission.@transmission[0].rpc_host_whitelist_enabled='0'
+uci -q set transmission.@transmission[0].web_home='/usr/share/transox/public_html'
+uci -q set transmission.@transmission[0].bind_address_ipv4='0.0.0.0'
+
 [ -z "$(uci -q get transmission.@transmission[0].web_port)" ] && uci -q set transmission.@transmission[0].web_port='9091'
 uci -q set transmission.@transmission[0].web_auth_enabled='1'
 uci -q set transmission.@transmission[0].rpc_authentication_required='1'
@@ -43,7 +92,7 @@ uci -q set transmission.@transmission[0].rpc_authentication_required='1'
 [ -z "$(uci -q get transmission.@transmission[0].web_username)" ] && uci -q set transmission.@transmission[0].web_username='transox'
 [ -z "$(uci -q get transmission.@transmission[0].rpc_username)" ] && uci -q set transmission.@transmission[0].rpc_username='transox'
 
-# Web console password initialization: Generate 10-char random password mixed with 1 special character on first boot
+# Web console password initialization: Generate 10-char random password mixed with 1 safe special character
 WEB_PASS=$(uci -q get transmission.@transmission[0].web_password)
 if [ -z "$WEB_PASS" ]; then
     RAND_BASE=""
@@ -51,8 +100,8 @@ if [ -z "$WEB_PASS" ]; then
     [ -z "$RAND_BASE" ] && RAND_BASE=$(hexdump -n 5 -e '1/1 "%02x"' /dev/urandom 2>/dev/null)
     [ -z "$RAND_BASE" ] && RAND_BASE="tx$(date +%s | cut -c 5-10)"
 
-    SPEC_SET="@#\$%&*!"
-    SPEC_IDX=$(( $(hexdump -n 1 -e '1/1 "%u"' /dev/urandom 2>/dev/null || date +%s) % 7 + 1 ))
+    SPEC_SET="@#%*"
+    SPEC_IDX=$(( $(hexdump -n 1 -e '1/1 "%u"' /dev/urandom 2>/dev/null || date +%s) % 4 + 1 ))
     RAND_SPEC=$(echo "$SPEC_SET" | cut -c "$SPEC_IDX")
     [ -z "$RAND_SPEC" ] && RAND_SPEC="@"
 
