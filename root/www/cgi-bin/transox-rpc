@@ -19,17 +19,21 @@ AUTH_REQUIRED=$(uci -q get transmission.main.web_auth_enabled 2>/dev/null || uci
 SYS_USER=$(uci -q get transmission.main.web_username 2>/dev/null || uci -q get transmission.@transmission[0].web_username 2>/dev/null || echo "transox")
 SYS_PASS=$(uci -q get transmission.main.web_password 2>/dev/null || uci -q get transmission.@transmission[0].web_password 2>/dev/null || echo "")
 
+RPC_PORT=$(uci -q get transmission.main.rpc_port 2>/dev/null || uci -q get transmission.@transmission[0].rpc_port 2>/dev/null || echo "9090")
+RPC_USER=$(uci -q get transmission.main.rpc_username 2>/dev/null || uci -q get transmission.@transmission[0].rpc_username 2>/dev/null || echo "$SYS_USER")
+RPC_PASS=$(uci -q get transmission.main.rpc_password 2>/dev/null || uci -q get transmission.@transmission[0].rpc_password 2>/dev/null || echo "$SYS_PASS")
+
 # 2. If Auth is required, verify token or basic auth
 if [ "$AUTH_REQUIRED" = "1" ] && [ -n "$SYS_PASS" ]; then
     AUTH_HEADER="$HTTP_AUTHORIZATION"
     AUTHORIZED=0
 
-    # Verify Bearer Token (token format: base64(username:password))
+    # Verify Bearer or Basic Token (token format: base64(username:password))
     if [ -n "$AUTH_HEADER" ]; then
         TOKEN=$(echo "$AUTH_HEADER" | sed -e 's/^[Bb]earer //g' -e 's/^[Bb]asic //g')
         DECODED=$(echo "$TOKEN" | base64 -d 2>/dev/null)
-        REQ_USER=$(echo "$DECODED" | cut -d: -f1)
-        REQ_PASS=$(echo "$DECODED" | cut -d: -f2)
+        REQ_USER="${DECODED%%:*}"
+        REQ_PASS="${DECODED#*:}"
 
         if [ "$REQ_USER" = "$SYS_USER" ] && [ "$REQ_PASS" = "$SYS_PASS" ]; then
             AUTHORIZED=1
@@ -41,8 +45,8 @@ if [ "$AUTH_REQUIRED" = "1" ] && [ -n "$SYS_PASS" ]; then
         Q_TOKEN=$(echo "$QUERY_STRING" | grep -o 'token=[^&]*' | cut -d= -f2)
         if [ -n "$Q_TOKEN" ]; then
             DECODED=$(echo "$Q_TOKEN" | base64 -d 2>/dev/null)
-            REQ_USER=$(echo "$DECODED" | cut -d: -f1)
-            REQ_PASS=$(echo "$DECODED" | cut -d: -f2)
+            REQ_USER="${DECODED%%:*}"
+            REQ_PASS="${DECODED#*:}"
             if [ "$REQ_USER" = "$SYS_USER" ] && [ "$REQ_PASS" = "$SYS_PASS" ]; then
                 AUTHORIZED=1
             fi
@@ -58,37 +62,41 @@ fi
 
 printf "\r\n"
 
-# 3. Read Body & Forward to local Transmission on 127.0.0.1:9090
+# 3. Read Body & Forward to local Transmission on 127.0.0.1:$RPC_PORT with credentials
 BODY=""
 if [ -n "$CONTENT_LENGTH" ] && [ "$CONTENT_LENGTH" -gt 0 ] 2>/dev/null; then
-    read -r -n "$CONTENT_LENGTH" BODY 2>/dev/null || read -r BODY 2>/dev/null
+    BODY=$(head -c "$CONTENT_LENGTH" 2>/dev/null)
 fi
-RPC_URL="http://127.0.0.1:9090/transmission/rpc"
+[ -z "$BODY" ] && BODY=$(cat 2>/dev/null)
+RPC_URL="http://127.0.0.1:${RPC_PORT}/transmission/rpc"
 
 TOKEN_FILE="/var/run/transmission_csrf_token"
 CSRF_TOKEN=""
 [ -f "$TOKEN_FILE" ] && CSRF_TOKEN=$(cat "$TOKEN_FILE" 2>/dev/null)
+[ -n "$HTTP_X_TRANSMISSION_SESSION_ID" ] && CSRF_TOKEN="$HTTP_X_TRANSMISSION_SESSION_ID"
+
+CURL_AUTH=""
+[ -n "$RPC_PASS" ] && CURL_AUTH="-u ${RPC_USER}:${RPC_PASS}"
+BASIC_AUTH_HEADER=$(printf "%s:%s" "$RPC_USER" "$RPC_PASS" | base64 | tr -d '\r\n')
 
 if command -v curl >/dev/null 2>&1; then
-    RES=$(curl -s -i -X POST "$RPC_URL" -H "X-Transmission-Session-Id: $CSRF_TOKEN" --data-binary "$BODY" 2>/dev/null)
+    RES=$(curl -s -i -X POST "$RPC_URL" $CURL_AUTH -H "X-Transmission-Session-Id: $CSRF_TOKEN" --data-binary "$BODY" 2>/dev/null)
     
     # Check if 409 Conflict (CSRF refresh needed)
     if echo "$RES" | grep -q "409 Conflict"; then
         NEW_TOKEN=$(echo "$RES" | grep -i "X-Transmission-Session-Id:" | head -n 1 | awk '{print $2}' | tr -d '\r\n')
         if [ -n "$NEW_TOKEN" ]; then
             echo "$NEW_TOKEN" > "$TOKEN_FILE"
-            RES=$(curl -s -X POST "$RPC_URL" -H "X-Transmission-Session-Id: $NEW_TOKEN" --data-binary "$BODY" 2>/dev/null)
-            echo "$RES"
-            exit 0
+            RES=$(curl -s -i -X POST "$RPC_URL" $CURL_AUTH -H "X-Transmission-Session-Id: $NEW_TOKEN" --data-binary "$BODY" 2>/dev/null)
         fi
     fi
     
     # Output json payload without headers
     echo "$RES" | sed '1,/^\r\{0,1\}$/d'
 elif command -v uclient-fetch >/dev/null 2>&1; then
-    uclient-fetch -q -O - --post-data="$BODY" "$RPC_URL"
+    uclient-fetch -q -O - --header="Authorization: Basic $BASIC_AUTH_HEADER" --header="X-Transmission-Session-Id: $CSRF_TOKEN" --post-data="$BODY" "$RPC_URL" 2>/dev/null
 elif command -v wget >/dev/null 2>&1; then
-    wget -q -O - --post-data="$BODY" "$RPC_URL"
+    wget -q -O - --header="Authorization: Basic $BASIC_AUTH_HEADER" --header="X-Transmission-Session-Id: $CSRF_TOKEN" --post-data="$BODY" "$RPC_URL" 2>/dev/null
 else
     echo '{"error":"No HTTP client available"}'
 fi

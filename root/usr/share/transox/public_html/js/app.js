@@ -467,7 +467,7 @@
   }
 
   if (urlParams.get('token')) {
-    const rawTok = urlParams.get('token');
+    const rawTok = (urlParams.get('token') || '').replace(/ /g, '+');
     localStorage.setItem('transox_token', rawTok);
     localStorage.setItem('transmission_token', rawTok);
     let ssoUser = 'transox';
@@ -476,7 +476,14 @@
       if (decoded.indexOf(':') !== -1) {
         ssoUser = decoded.split(':')[0] || 'transox';
       }
-    } catch(e) {}
+    } catch(e) {
+      try {
+        const decoded = atob(rawTok);
+        if (decoded.indexOf(':') !== -1) {
+          ssoUser = decoded.split(':')[0] || 'transox';
+        }
+      } catch(e2) {}
+    }
     localStorage.setItem('transox_user', ssoUser);
     localStorage.setItem('transmission_user', ssoUser);
     window.__is_sso_login = true;

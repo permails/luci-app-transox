@@ -113,8 +113,24 @@ sync_web_ssl_cert() {
 }
 
 prepare_env() {
+    [ ! -f /etc/config/transmission ] && touch /etc/config/transmission
+    if ! uci -q get transmission.@transmission[0] >/dev/null 2>&1; then
+        uci -q add transmission transmission >/dev/null 2>&1
+    fi
+
     sync_web_ssl_cert
     generate_storage_json
+
+    # Ensure web directory symlinks for uhttpd & nginx
+    mkdir -p /www/transmission 2>/dev/null
+    ln -sf /usr/share/transox/public_html /www/transmission/web 2>/dev/null
+    mkdir -p /www/transox 2>/dev/null
+    ln -sf /usr/share/transox/public_html /www/transox/web 2>/dev/null
+    mkdir -p /usr/share/transox/public_html/transmission 2>/dev/null
+    ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transmission/web 2>/dev/null
+    mkdir -p /usr/share/transox/public_html/transox 2>/dev/null
+    ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transox/web 2>/dev/null
+    ln -sf /www/cgi-bin /usr/share/transox/public_html/cgi-bin 2>/dev/null
 
     DIR=$(uci -q get transmission.@transmission[0].download_dir 2>/dev/null)
     REAL_STORAGE=$(detect_best_storage)
@@ -170,6 +186,20 @@ prepare_env() {
     uci -q set transmission.@transmission[0].rpc_bind_address='127.0.0.1'
     uci -q set transmission.@transmission[0].rpc_port='9090'
     uci -q commit transmission
+
+    # Ensure uhttpd transox instance is configured
+    if [ -f /etc/config/uhttpd ]; then
+        local wport=$(uci -q get transmission.@transmission[0].web_port 2>/dev/null || echo "9091")
+        uci -q delete uhttpd.transox 2>/dev/null
+        uci -q set uhttpd.transox=uhttpd
+        uci -q add_list uhttpd.transox.listen_https="0.0.0.0:${wport}" 2>/dev/null
+        uci -q add_list uhttpd.transox.listen_https="[::]:${wport}" 2>/dev/null
+        uci -q set uhttpd.transox.home='/usr/share/transox/public_html'
+        uci -q set uhttpd.transox.cert='/etc/ssl/transox.crt'
+        uci -q set uhttpd.transox.key='/etc/ssl/transox.key'
+        uci -q set uhttpd.transox.cgi_prefix='/cgi-bin'
+        uci -q commit uhttpd 2>/dev/null
+    fi
 }
 
 case "$ACTION" in

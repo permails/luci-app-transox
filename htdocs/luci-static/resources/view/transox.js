@@ -152,10 +152,17 @@ var CBITransoxStatusControl = form.DummyValue.extend({
 		function updateDom(isRunning) {
 			isRunningState = isRunning;
 
-			var webPort = uci.get('transmission', section_id, 'web_port') || '9091';
-			var webUser = uci.get('transmission', section_id, 'web_username') || 'transox';
-			var webPass = uci.get('transmission', section_id, 'web_password') || '';
-			var token = btoa(webUser + ':' + webPass);
+			var webPort = uci.get('transmission', section_id, 'web_port') || uci.get_first('transmission', 'transmission', 'web_port') || '9091';
+			var webUser = uci.get('transmission', section_id, 'web_username') || uci.get_first('transmission', 'transmission', 'web_username') || 'transox';
+			var webPass = uci.get('transmission', section_id, 'web_password') || uci.get_first('transmission', 'transmission', 'web_password') || '';
+			var token = '';
+			if (webUser && webPass) {
+				try {
+					token = btoa(unescape(encodeURIComponent(webUser + ':' + webPass)));
+				} catch(e) {
+					token = btoa(webUser + ':' + webPass);
+				}
+			}
 			var curLang = (window.L && window.L.env && window.L.env.lang) || uci.get('luci', 'main', 'lang') || document.documentElement.lang || 'auto';
 			
 			var queryParams = [];

@@ -19,7 +19,7 @@ SYS_USER=$(uci -q get transmission.main.web_username 2>/dev/null || uci -q get t
 SYS_PASS=$(uci -q get transmission.main.web_password 2>/dev/null || uci -q get transmission.@transmission[0].web_password 2>/dev/null || echo "")
 SYS_LANG=$(uci -q get luci.main.lang 2>/dev/null || echo "auto")
 
-QUERY_ACTION=$(echo "$QUERY_STRING" | grep -o 'action=[^&]*' | cut -d= -f2)
+QUERY_ACTION=$(echo "$QUERY_STRING" | grep -oE '(^|[&?])action=[^&]*' | sed 's/.*action=//')
 
 if [ "$QUERY_ACTION" = "status" ] || [ "$QUERY_ACTION" = "check" ]; then
     # Return auth status & system language
@@ -30,8 +30,9 @@ fi
 if [ "$QUERY_ACTION" = "login" ]; then
     BODY=""
     if [ -n "$CONTENT_LENGTH" ] && [ "$CONTENT_LENGTH" -gt 0 ] 2>/dev/null; then
-        read -r -n "$CONTENT_LENGTH" BODY 2>/dev/null || read -r BODY 2>/dev/null
+        BODY=$(head -c "$CONTENT_LENGTH" 2>/dev/null)
     fi
+    [ -z "$BODY" ] && BODY=$(cat 2>/dev/null)
     # Parse JSON or form post
     REQ_USER=$(echo "$BODY" | grep -o '"username":"[^"]*"' | cut -d'"' -f4)
     REQ_PASS=$(echo "$BODY" | grep -o '"password":"[^"]*"' | cut -d'"' -f4)
@@ -39,8 +40,17 @@ if [ "$QUERY_ACTION" = "login" ]; then
     if [ -z "$REQ_USER" ] && [ -n "$HTTP_AUTHORIZATION" ]; then
         TOKEN=$(echo "$HTTP_AUTHORIZATION" | sed -e 's/^[Bb]earer //g' -e 's/^[Bb]asic //g')
         DECODED=$(echo "$TOKEN" | base64 -d 2>/dev/null)
-        REQ_USER=$(echo "$DECODED" | cut -d: -f1)
-        REQ_PASS=$(echo "$DECODED" | cut -d: -f2)
+        REQ_USER="${DECODED%%:*}"
+        REQ_PASS="${DECODED#*:}"
+    fi
+
+    if [ -z "$REQ_USER" ] && [ -n "$QUERY_STRING" ]; then
+        Q_TOKEN=$(echo "$QUERY_STRING" | grep -o 'token=[^&]*' | cut -d= -f2)
+        if [ -n "$Q_TOKEN" ]; then
+            DECODED=$(echo "$Q_TOKEN" | base64 -d 2>/dev/null)
+            REQ_USER="${DECODED%%:*}"
+            REQ_PASS="${DECODED#*:}"
+        fi
     fi
 
     client_ip="$HTTP_X_FORWARDED_FOR"

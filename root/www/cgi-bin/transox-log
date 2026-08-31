@@ -15,7 +15,8 @@ msg=""
 
 # Read POST body only if CONTENT_LENGTH is set
 if [ "$REQUEST_METHOD" = "POST" ] && [ -n "$CONTENT_LENGTH" ] && [ "$CONTENT_LENGTH" -gt 0 ] 2>/dev/null; then
-    read -r -n "$CONTENT_LENGTH" post_data 2>/dev/null || read -r post_data 2>/dev/null
+    post_data=$(head -c "$CONTENT_LENGTH" 2>/dev/null)
+    [ -z "$post_data" ] && post_data=$(cat 2>/dev/null)
     QUERY_STRING="$post_data&$QUERY_STRING"
 fi
 

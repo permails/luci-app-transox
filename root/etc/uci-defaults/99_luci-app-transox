@@ -4,6 +4,12 @@
 # Copyright (C) 2026 permails <logo@permails.com>
 #
 
+# Ensure transmission configuration file and section exist
+[ ! -f /etc/config/transmission ] && touch /etc/config/transmission
+if ! uci -q get transmission.@transmission[0] >/dev/null 2>&1; then
+    uci -q add transmission transmission >/dev/null 2>&1
+fi
+
 detect_best_storage() {
     df -k | awk '
     NR > 1 {
@@ -110,6 +116,10 @@ mkdir -p /www/transmission 2>/dev/null
 ln -sf /usr/share/transox/public_html /www/transmission/web 2>/dev/null
 mkdir -p /www/transox 2>/dev/null
 ln -sf /usr/share/transox/public_html /www/transox/web 2>/dev/null
+mkdir -p /usr/share/transox/public_html/transmission 2>/dev/null
+ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transmission/web 2>/dev/null
+mkdir -p /usr/share/transox/public_html/transox 2>/dev/null
+ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transox/web 2>/dev/null
 ln -sf /www/cgi-bin /usr/share/transox/public_html/cgi-bin 2>/dev/null
 
 # If system uses uhttpd, create an isolated uhttpd instance for Transox
