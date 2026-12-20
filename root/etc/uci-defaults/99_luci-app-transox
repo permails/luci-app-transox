@@ -160,34 +160,25 @@ sync_web_ssl_cert() {
 }
 sync_web_ssl_cert
 
-# Ensure web directory compatibility for uhttpd & nginx
-mkdir -p /www/transmission 2>/dev/null
-ln -sf /usr/share/transox/public_html /www/transmission/web 2>/dev/null
-mkdir -p /www/transox 2>/dev/null
-ln -sf /usr/share/transox/public_html /www/transox/web 2>/dev/null
+# Remove legacy /www symlinks so Transox is only served on its dedicated port
+rm -rf /www/transmission /www/transox 2>/dev/null
 mkdir -p /usr/share/transox/public_html/transmission 2>/dev/null
 ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transmission/web 2>/dev/null
 mkdir -p /usr/share/transox/public_html/transox 2>/dev/null
 ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transox/web 2>/dev/null
 ln -sf /www/cgi-bin /usr/share/transox/public_html/cgi-bin 2>/dev/null
 
-# If system uses uhttpd, create an isolated uhttpd instance for Transox
-# (100% isolated: dedicated home directory, dedicated port, zero interference with LuCI main page)
+# Clean up legacy uhttpd main port bindings and sync Web Server virtual host state with transmission enabled flag
 if [ -f /etc/config/uhttpd ]; then
-    # Clean up any legacy listen_https on main instance if previously added
     uci -q del_list uhttpd.main.listen_https='0.0.0.0:9091' 2>/dev/null
     uci -q del_list uhttpd.main.listen_https='[::]:9091' 2>/dev/null
-
-    WEB_PORT=$(uci -q get transmission.@transmission[0].web_port 2>/dev/null || echo "9091")
-    uci -q delete uhttpd.transox 2>/dev/null
-    uci -q set uhttpd.transox=uhttpd
-    uci -q add_list uhttpd.transox.listen_https="0.0.0.0:${WEB_PORT}" 2>/dev/null
-    uci -q add_list uhttpd.transox.listen_https="[::]:${WEB_PORT}" 2>/dev/null
-    uci -q set uhttpd.transox.home='/usr/share/transox/public_html'
-    uci -q set uhttpd.transox.cert='/etc/ssl/transox.crt'
-    uci -q set uhttpd.transox.key='/etc/ssl/transox.key'
-    uci -q set uhttpd.transox.cgi_prefix='/cgi-bin'
     uci -q commit uhttpd 2>/dev/null
+fi
+
+if [ "$(uci -q get transmission.@transmission[0].enabled 2>/dev/null)" = "1" ]; then
+    /usr/bin/transox-service enable-web >/dev/null 2>&1
+else
+    /usr/bin/transox-service disable-web >/dev/null 2>&1
 fi
 
 exit 0

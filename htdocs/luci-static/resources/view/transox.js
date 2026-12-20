@@ -384,6 +384,23 @@ var CBIFirewallPortControl = form.DummyValue.extend({
 					result = JSON.parse((execRes.stdout || '').trim());
 				} catch(e) {}
 
+				if (execRes.code !== 0 || result.success === false) {
+					ui.addNotification(null, E('p', {}, _('Failed to update firewall rule: %s').format(result.error || execRes.stderr || _('Unknown error'))), 'error');
+					fs.exec('/usr/bin/transox-firewall', ['status', currentPort]).then(function(st) {
+						try {
+							var sr = JSON.parse((st.stdout || '').trim());
+							if (sr.open !== undefined) currentState.open = !!sr.open;
+							if (sr.port) currentState.port = sr.port;
+						} catch(e) {}
+						currentState.busy = false;
+						updateDom();
+					}).catch(function() {
+						currentState.busy = false;
+						updateDom();
+					});
+					return;
+				}
+
 				currentState.open = (result.open !== undefined) ? result.open : (targetAction === 'open');
 				currentState.port = result.port || currentPort;
 				currentState.busy = false;
@@ -392,6 +409,7 @@ var CBIFirewallPortControl = form.DummyValue.extend({
 			}).catch(function(err) {
 				window.clearInterval(countdownTimer);
 				ui.hideModal();
+				ui.addNotification(null, E('p', {}, _('Failed to update firewall rule: %s').format((err && err.message) || err || _('Unknown error'))), 'error');
 				currentState.busy = false;
 				updateDom();
 			});
@@ -568,7 +586,6 @@ return view.extend({
 			for (var i = 0; i < rules.length; i++) {
 				if (rules[i].name === 'Allow-Transox-Web' || rules[i].name === 'Allow-Transmission-Web') {
 					uci.set('firewall', rules[i]['.name'], 'dest_port', String(formvalue));
-					break;
 				}
 			}
 		};
@@ -751,5 +768,11 @@ return view.extend({
 		s.taboption('log', CBITransoxLog, '_log');
 
 		return m.render();
+	},
+
+	handleSaveApply: function(ev, mode) {
+		return this.super('handleSaveApply', [ ev, mode ]).then(function() {
+			return fs.exec('/usr/bin/transox-service', ['sync-web']).catch(function() {});
+		});
 	}
 });
