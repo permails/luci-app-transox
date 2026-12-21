@@ -161,7 +161,19 @@ sync_web_ssl_cert() {
 sync_web_ssl_cert
 
 # Remove legacy /www symlinks so Transox is only served on its dedicated port
-rm -rf /www/transmission /www/transox 2>/dev/null
+cleanup_legacy_www() {
+    local d
+    for d in /www/transmission /www/transox; do
+        if [ -L "$d" ]; then
+            rm -f "$d" 2>/dev/null
+        elif [ -d "$d" ]; then
+            [ -L "$d/web" ] && rm -f "$d/web" 2>/dev/null
+            rmdir "$d" 2>/dev/null || true
+        fi
+    done
+}
+cleanup_legacy_www
+
 mkdir -p /usr/share/transox/public_html/transmission 2>/dev/null
 ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transmission/web 2>/dev/null
 mkdir -p /usr/share/transox/public_html/transox 2>/dev/null
@@ -175,10 +187,11 @@ if [ -f /etc/config/uhttpd ]; then
     uci -q commit uhttpd 2>/dev/null
 fi
 
-if [ "$(uci -q get transmission.@transmission[0].enabled 2>/dev/null)" = "1" ]; then
-    /usr/bin/transox-service enable-web >/dev/null 2>&1
+if [ -x /etc/init.d/transox-web ]; then
+    /etc/init.d/transox-web enable >/dev/null 2>&1
+    /etc/init.d/transox-web start >/dev/null 2>&1
 else
-    /usr/bin/transox-service disable-web >/dev/null 2>&1
+    /usr/bin/transox-service sync-web >/dev/null 2>&1
 fi
 
 exit 0

@@ -768,11 +768,5 @@ return view.extend({
 		s.taboption('log', CBITransoxLog, '_log');
 
 		return m.render();
-	},
-
-	handleSaveApply: function(ev, mode) {
-		return this.super('handleSaveApply', [ ev, mode ]).then(function() {
-			return fs.exec('/usr/bin/transox-service', ['sync-web']).catch(function() {});
-		});
 	}
 });

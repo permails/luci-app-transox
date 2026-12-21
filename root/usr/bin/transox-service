@@ -6,6 +6,7 @@
 
 ACTION="$1"
 WEB_STORAGE_JSON="/usr/share/transox/public_html/storage.json"
+TRANSOX_WEB_ROOT="/usr/share/transox/public_html"
 TRANSOX_NGINX_CONF="/etc/nginx/conf.d/transox.conf"
 TRANSOX_NGINX_LOCATIONS="/etc/nginx/conf.d/transox.locations"
 
@@ -27,35 +28,37 @@ is_transmission_running() {
     return 1
 }
 
-reload_active_webservers() {
-    if [ -x /etc/init.d/nginx ] && pgrep nginx >/dev/null 2>&1; then
-        /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/nginx restart >/dev/null 2>&1
-    fi
-    if [ -x /etc/init.d/uhttpd ] && pgrep uhttpd >/dev/null 2>&1; then
-        /etc/init.d/uhttpd restart >/dev/null 2>&1 || /etc/init.d/uhttpd reload >/dev/null 2>&1
-    fi
+is_transmission_enabled() {
+    local en
+    en=$(uci -q get transmission.@transmission[0].enabled 2>/dev/null)
+    [ "$en" = "1" ] || [ "$en" = "true" ] || [ "$en" = "yes" ] || [ "$en" = "on" ]
 }
 
 enable_web_server() {
     local wport
+    local nginx_changed=0
+    local tmp_conf
     wport=$(get_web_port)
 
     sync_web_ssl_cert
 
-    # Remove legacy /www symlinks so Transox is never exposed under LuCI's main port
-    rm -rf /www/transmission /www/transox 2>/dev/null
-    mkdir -p /usr/share/transox/public_html/transmission 2>/dev/null
-    ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transmission/web 2>/dev/null
-    mkdir -p /usr/share/transox/public_html/transox 2>/dev/null
-    ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transox/web 2>/dev/null
-    ln -sf /www/cgi-bin /usr/share/transox/public_html/cgi-bin 2>/dev/null
+    mkdir -p "$TRANSOX_WEB_ROOT/transmission" 2>/dev/null
+    ln -sf "$TRANSOX_WEB_ROOT" "$TRANSOX_WEB_ROOT/transmission/web" 2>/dev/null
+    mkdir -p "$TRANSOX_WEB_ROOT/transox" 2>/dev/null
+    ln -sf "$TRANSOX_WEB_ROOT" "$TRANSOX_WEB_ROOT/transox/web" 2>/dev/null
+    ln -sf /www/cgi-bin "$TRANSOX_WEB_ROOT/cgi-bin" 2>/dev/null
 
     # Never leak Transox endpoints into LuCI's main nginx server block
-    rm -f "$TRANSOX_NGINX_LOCATIONS" "${TRANSOX_NGINX_CONF}.disabled" 2>/dev/null
+    if [ -e "$TRANSOX_NGINX_LOCATIONS" ] || [ -L "$TRANSOX_NGINX_LOCATIONS" ] || \
+       [ -e "${TRANSOX_NGINX_CONF}.disabled" ] || [ -L "${TRANSOX_NGINX_CONF}.disabled" ]; then
+        rm -f "$TRANSOX_NGINX_LOCATIONS" "${TRANSOX_NGINX_CONF}.disabled" 2>/dev/null
+        nginx_changed=1
+    fi
 
     if [ -d /etc/nginx ] || [ -x /usr/sbin/nginx ] || [ -x /usr/bin/nginx ] || [ -f /etc/init.d/nginx ]; then
         mkdir -p /etc/nginx/conf.d 2>/dev/null
-        cat << NGINX_EOF > "$TRANSOX_NGINX_CONF"
+        tmp_conf=$(mktemp /tmp/transox-nginx.XXXXXX 2>/dev/null || echo "/tmp/transox-nginx.$$")
+        cat << NGINX_EOF > "$tmp_conf"
 #
 # Transox Nginx Server Configuration
 # Copyright (C) 2026 permails <logo@permails.com>
@@ -104,37 +107,71 @@ server {
     }
 }
 NGINX_EOF
-        if [ -f /etc/init.d/nginx ] && (pgrep nginx >/dev/null 2>&1 || /etc/init.d/nginx enabled >/dev/null 2>&1); then
+        if [ ! -f "$TRANSOX_NGINX_CONF" ] || ! cmp -s "$tmp_conf" "$TRANSOX_NGINX_CONF"; then
+            mv -f "$tmp_conf" "$TRANSOX_NGINX_CONF"
+            chmod 0644 "$TRANSOX_NGINX_CONF" 2>/dev/null
+            nginx_changed=1
+        else
+            rm -f "$tmp_conf"
+        fi
+        if [ "$nginx_changed" = "1" ] && [ -f /etc/init.d/nginx ] && (pgrep nginx >/dev/null 2>&1 || /etc/init.d/nginx enabled >/dev/null 2>&1); then
             /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/nginx restart >/dev/null 2>&1
         fi
     fi
 
     if [ -f /etc/config/uhttpd ]; then
         if pgrep uhttpd >/dev/null 2>&1 || { [ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd enabled >/dev/null 2>&1 && ! pgrep nginx >/dev/null 2>&1; }; then
-            uci -q delete uhttpd.transox 2>/dev/null
-            uci -q set uhttpd.transox=uhttpd
-            uci -q add_list uhttpd.transox.listen_https="0.0.0.0:${wport}" 2>/dev/null
-            uci -q add_list uhttpd.transox.listen_https="[::]:${wport}" 2>/dev/null
-            uci -q set uhttpd.transox.home='/usr/share/transox/public_html'
-            uci -q set uhttpd.transox.cert='/etc/ssl/transox.crt'
-            uci -q set uhttpd.transox.key='/etc/ssl/transox.key'
-            uci -q set uhttpd.transox.cgi_prefix='/cgi-bin'
-            uci -q commit uhttpd 2>/dev/null
-            [ -f /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart >/dev/null 2>&1
+            local cur_type cur_listen cur_home cur_cert cur_key cur_cgi
+            cur_type=$(uci -q get uhttpd.transox 2>/dev/null)
+            cur_listen=$(uci -q get uhttpd.transox.listen_https 2>/dev/null)
+            cur_home=$(uci -q get uhttpd.transox.home 2>/dev/null)
+            cur_cert=$(uci -q get uhttpd.transox.cert 2>/dev/null)
+            cur_key=$(uci -q get uhttpd.transox.key 2>/dev/null)
+            cur_cgi=$(uci -q get uhttpd.transox.cgi_prefix 2>/dev/null)
+            if [ "$cur_type" != "uhttpd" ] || \
+               [ "$cur_listen" != "0.0.0.0:${wport} [::]:${wport}" ] || \
+               [ "$cur_home" != "$TRANSOX_WEB_ROOT" ] || \
+               [ "$cur_cert" != "/etc/ssl/transox.crt" ] || \
+               [ "$cur_key" != "/etc/ssl/transox.key" ] || \
+               [ "$cur_cgi" != "/cgi-bin" ]; then
+                uci -q delete uhttpd.transox 2>/dev/null
+                uci -q set uhttpd.transox=uhttpd
+                uci -q add_list uhttpd.transox.listen_https="0.0.0.0:${wport}" 2>/dev/null
+                uci -q add_list uhttpd.transox.listen_https="[::]:${wport}" 2>/dev/null
+                uci -q set uhttpd.transox.home="$TRANSOX_WEB_ROOT"
+                uci -q set uhttpd.transox.cert='/etc/ssl/transox.crt'
+                uci -q set uhttpd.transox.key='/etc/ssl/transox.key'
+                uci -q set uhttpd.transox.cgi_prefix='/cgi-bin'
+                uci -q commit uhttpd 2>/dev/null
+                [ -f /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart >/dev/null 2>&1
+            fi
         fi
     fi
 }
 
 disable_web_server() {
-    rm -rf /www/transmission /www/transox 2>/dev/null
-    rm -f "$TRANSOX_NGINX_CONF" "${TRANSOX_NGINX_CONF}.disabled" "$TRANSOX_NGINX_LOCATIONS" 2>/dev/null
+    local nginx_changed=0
+    local uhttpd_changed=0
+
+    if [ -e "$TRANSOX_NGINX_CONF" ] || [ -L "$TRANSOX_NGINX_CONF" ] || \
+       [ -e "${TRANSOX_NGINX_CONF}.disabled" ] || [ -L "${TRANSOX_NGINX_CONF}.disabled" ] || \
+       [ -e "$TRANSOX_NGINX_LOCATIONS" ] || [ -L "$TRANSOX_NGINX_LOCATIONS" ]; then
+        rm -f "$TRANSOX_NGINX_CONF" "${TRANSOX_NGINX_CONF}.disabled" "$TRANSOX_NGINX_LOCATIONS" 2>/dev/null
+        nginx_changed=1
+    fi
 
     if [ -f /etc/config/uhttpd ] && uci -q get uhttpd.transox >/dev/null 2>&1; then
         uci -q delete uhttpd.transox 2>/dev/null
         uci -q commit uhttpd 2>/dev/null
+        uhttpd_changed=1
     fi
 
-    reload_active_webservers
+    if [ "$nginx_changed" = "1" ] && [ -x /etc/init.d/nginx ] && pgrep nginx >/dev/null 2>&1; then
+        /etc/init.d/nginx reload >/dev/null 2>&1 || /etc/init.d/nginx restart >/dev/null 2>&1
+    fi
+    if [ "$uhttpd_changed" = "1" ] && [ -x /etc/init.d/uhttpd ] && pgrep uhttpd >/dev/null 2>&1; then
+        /etc/init.d/uhttpd restart >/dev/null 2>&1 || /etc/init.d/uhttpd reload >/dev/null 2>&1
+    fi
 }
 
 ensure_transmission_user() {
@@ -293,13 +330,11 @@ prepare_env() {
     sync_web_ssl_cert
     generate_storage_json
 
-    # Remove legacy /www symlinks so Transox is never exposed under LuCI's main port
-    rm -rf /www/transmission /www/transox 2>/dev/null
-    mkdir -p /usr/share/transox/public_html/transmission 2>/dev/null
-    ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transmission/web 2>/dev/null
-    mkdir -p /usr/share/transox/public_html/transox 2>/dev/null
-    ln -sf /usr/share/transox/public_html /usr/share/transox/public_html/transox/web 2>/dev/null
-    ln -sf /www/cgi-bin /usr/share/transox/public_html/cgi-bin 2>/dev/null
+    mkdir -p "$TRANSOX_WEB_ROOT/transmission" 2>/dev/null
+    ln -sf "$TRANSOX_WEB_ROOT" "$TRANSOX_WEB_ROOT/transmission/web" 2>/dev/null
+    mkdir -p "$TRANSOX_WEB_ROOT/transox" 2>/dev/null
+    ln -sf "$TRANSOX_WEB_ROOT" "$TRANSOX_WEB_ROOT/transox/web" 2>/dev/null
+    ln -sf /www/cgi-bin "$TRANSOX_WEB_ROOT/cgi-bin" 2>/dev/null
 
     DIR=$(uci -q get transmission.@transmission[0].download_dir 2>/dev/null)
     REAL_STORAGE=$(detect_best_storage)
@@ -431,7 +466,7 @@ case "$ACTION" in
         echo '{"success":true}'
         ;;
     sync-web)
-        if is_transmission_running; then
+        if is_transmission_enabled; then
             enable_web_server
         else
             disable_web_server
