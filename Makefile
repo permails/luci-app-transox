@@ -11,7 +11,7 @@ LUCI_TITLE:=LuCI support for Transox (BitTorrent Downloader)
 LUCI_DEPENDS:=+luci-base +transmission-daemon +curl
 LUCI_PKGARCH:=all
 
-PKG_VERSION:=1.26.8
+PKG_VERSION:=1.26.12
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=permails <logo@permails.com>
