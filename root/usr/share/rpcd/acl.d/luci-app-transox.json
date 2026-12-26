@@ -11,7 +11,8 @@
 				"/sbin/logread": [ "exec" ],
 				"/usr/bin/transox-firewall": [ "exec" ],
 				"/usr/bin/transox-service": [ "exec" ],
-				"/usr/share/transox/public_html/index.html": [ "read" ]
+				"/var/log/transox.log": [ "read" ],
+				"/var/log/transmission.log": [ "read" ]
 			},
 			"uci": [ "transmission", "firewall", "luci" ]
 		},

@@ -542,18 +542,30 @@
     renderTorrentList();
   }
 
+  // ── HTML Escaping Helper (XSS protection) ──
+  function escapeHtml(str) {
+    return String(str === null || str === undefined ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   // ── Sync Runtime Settings to OpenWrt UCI ──
   function syncToUci(params) {
     try {
       const q = new URLSearchParams(params).toString();
-      fetch('/cgi-bin/transox-sync?action=sync_speed&' + q, { method: 'POST' }).catch(() => {});
+      const headers = state.token ? { 'Authorization': 'Basic ' + state.token } : {};
+      fetch('/cgi-bin/transox-sync?action=sync_speed&' + q, { method: 'POST', headers: headers }).catch(() => {});
     } catch(e) {}
   }
 
   // ── Audit Logging Helper ──
   function writeBackendLog(msg) {
     try {
-      fetch('/cgi-bin/transox-log?action=write&msg=' + encodeURIComponent(msg)).catch(() => {});
+      const headers = state.token ? { 'Authorization': 'Basic ' + state.token } : {};
+      fetch('/cgi-bin/transox-log?action=write&msg=' + encodeURIComponent(msg), { headers: headers }).catch(() => {});
     } catch (e) {}
   }
 
@@ -627,14 +639,14 @@
       }
 
       if (!res.ok) {
-        throw new Error(`RPC Error: HTTP ${res.status}`);
+        return { __networkError: true, status: res.status };
       }
 
       const json = await res.json();
       return json.arguments || {};
     } catch (err) {
       console.error('Transmission RPC Error:', err);
-      return null;
+      return { __networkError: true, message: (err && err.message) || 'network error' };
     }
   }
 
@@ -719,8 +731,21 @@
     const headerStats = document.getElementById('header-stats');
     const headerActions = document.getElementById('header-actions');
 
-    const res = await rpcCall('session-get', {}, state.token);
-    if (res && !res.__unauthorized) {
+    let res = await rpcCall('session-get', {}, state.token);
+
+    // Retry transient network/502/startup errors before showing login screen
+    if (!isUserAction && state.token && res && res.__networkError) {
+      const retryDelays = [600, 1000, 1500];
+      for (let i = 0; i < retryDelays.length; i++) {
+        await new Promise(resolve => setTimeout(resolve, retryDelays[i]));
+        res = await rpcCall('session-get', {}, state.token);
+        if (!res || !res.__networkError) {
+          break;
+        }
+      }
+    }
+
+    if (res && !res.__unauthorized && !res.__networkError) {
       if (loginError) loginError.style.display = 'none';
       if (loginScreen) loginScreen.style.display = 'none';
       if (appContainer) appContainer.style.display = 'flex';
@@ -743,7 +768,12 @@
       if (headerActions) headerActions.style.display = 'none';
       if (loginScreen) loginScreen.style.display = 'flex';
 
-      if (isUserAction && loginError) {
+      if (res && res.__networkError && loginError) {
+        loginError.textContent = (currentLang === 'en')
+          ? 'Engine is starting or temporarily unreachable. Please try again.'
+          : (currentLang === 'zh-TW' ? '引擎正在啟動或暫時無法連線，請稍後重試。' : '引擎正在启动或暂时无法连接，请稍后重试。');
+        loginError.style.display = 'block';
+      } else if (isUserAction && loginError) {
         loginError.textContent = dict.loginFailed;
         loginError.style.display = 'block';
         loginError.style.animation = 'none';
@@ -766,7 +796,12 @@
     }
   }
 
+  let refreshInFlight = false;
+
   async function refreshData() {
+    if (refreshInFlight) return;
+    refreshInFlight = true;
+    try {
     const fields = [
       'id', 'name', 'status', 'totalSize', 'percentDone', 'rateDownload', 'rateUpload',
       'eta', 'uploadedEver', 'downloadedEver', 'uploadRatio', 'queuePosition',
@@ -781,14 +816,15 @@
       rpcCall('session-stats')
     ]);
 
-    if ((torrentsRes && torrentsRes.__unauthorized) || (sessionRes && sessionRes.__unauthorized)) {
+    if ((torrentsRes && (torrentsRes.__unauthorized || torrentsRes.__networkError)) ||
+        (sessionRes && (sessionRes.__unauthorized || sessionRes.__networkError))) {
       return;
     }
 
     if (torrentsRes && torrentsRes.torrents) {
       state.torrents = torrentsRes.torrents;
     }
-    if (sessionRes) {
+    if (sessionRes && !sessionRes.__networkError) {
       state.session = sessionRes;
       if (sessionRes['version']) {
         const v = sessionRes['version'].split(' ')[0];
@@ -818,14 +854,14 @@
           let optsHtml = '';
           partitions.forEach(p => {
             const isSel = (p.targetDir === curDir || p.mount === curDir) ? 'selected' : '';
-            optsHtml += `<option value="${p.targetDir}" ${isSel}>${p.label}</option>`;
+            optsHtml += `<option value="${escapeHtml(p.targetDir)}" ${isSel}>${escapeHtml(p.label)}</option>`;
           });
           selectDir.innerHTML = optsHtml;
         } else if (curDir) {
           const freeSpace = sessionRes['download-dir-free-space'] || 0;
-          selectDir.innerHTML = `<option value="${curDir}">${curDir} (${formatBytes(freeSpace)} ${_t('freeSpace')})</option>`;
+          selectDir.innerHTML = `<option value="${escapeHtml(curDir)}">${escapeHtml(curDir)} (${formatBytes(freeSpace)} ${escapeHtml(_t('freeSpace'))})</option>`;
         } else {
-          selectDir.innerHTML = `<option value="" disabled selected>${_t('noStorageAlert')}</option>`;
+          selectDir.innerHTML = `<option value="" disabled selected>${escapeHtml(_t('noStorageAlert'))}</option>`;
         }
       }
 
@@ -839,7 +875,7 @@
         }
       }
     }
-    if (statsRes) {
+    if (statsRes && !statsRes.__networkError && !statsRes.__unauthorized) {
       state.sessionStats = statsRes;
       document.getElementById('global-down-speed').textContent = formatSpeed(statsRes.downloadSpeed);
       document.getElementById('global-up-speed').textContent = formatSpeed(statsRes.uploadSpeed);
@@ -853,6 +889,9 @@
     if (state.activeDetailTorrentId) {
       const activeT = state.torrents.find(x => x.id === state.activeDetailTorrentId);
       if (activeT) renderDetailContent(activeT);
+    }
+    } finally {
+      refreshInFlight = false;
     }
   }
 
@@ -1029,7 +1068,7 @@
               rows += `
                 <tr>
                   <td style="width:30px;text-align:center"><input type="checkbox" ${st.wanted !== false ? 'checked' : ''} onclick="event.stopPropagation(); window.toggleFileWanted(${t.id}, ${idx}, this.checked)" /></td>
-                  <td style="word-break:break-all">${f.name}</td>
+                  <td style="word-break:break-all">${escapeHtml(f.name)}</td>
                   <td style="width:90px">${formatBytes(f.length)}</td>
                   <td style="width:120px"><span class="mini-bar"><span class="mini-fill" style="width:${p}%"></span></span> ${p}%</td>
                   <td style="width:80px">
@@ -1222,7 +1261,7 @@
     if (!container) return;
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
-    toast.innerHTML = message;
+    toast.textContent = message;
     container.appendChild(toast);
     setTimeout(() => {
       toast.style.opacity = '0';
@@ -1731,7 +1770,7 @@
         fhtml += `
           <tr>
             <td><input type="checkbox" ${st.wanted !== false ? 'checked' : ''} onchange="toggleFileWanted(${t.id}, ${idx}, this.checked)" /></td>
-            <td style="word-break:break-all">${f.name}</td>
+            <td style="word-break:break-all">${escapeHtml(f.name)}</td>
             <td>${formatBytes(f.length)}</td>
             <td>${formatBytes(f.bytesCompleted)} (${p}%)</td>
             <td>
@@ -1756,12 +1795,12 @@
       t.peers.forEach(p => {
         phtml += `
           <tr>
-            <td style="font-family:var(--font-mono)">${p.address}:${p.port}</td>
-            <td>${p.clientName || 'Unknown'}</td>
+            <td style="font-family:var(--font-mono)">${escapeHtml(p.address)}:${escapeHtml(p.port)}</td>
+            <td>${escapeHtml(p.clientName || 'Unknown')}</td>
             <td style="color:var(--status-green)">${formatSpeed(p.rateToClient)}</td>
             <td style="color:var(--primary-blue)">${formatSpeed(p.rateToPeer)}</td>
             <td>${(p.progress * 100).toFixed(1)}%</td>
-            <td style="font-family:var(--font-mono);font-size:11px">${p.flagStr || '-'}</td>
+            <td style="font-family:var(--font-mono);font-size:11px">${escapeHtml(p.flagStr || '-')}</td>
           </tr>
         `;
       });
@@ -1778,8 +1817,8 @@
         thtml += `
           <tr>
             <td>${ts.tier}</td>
-            <td style="word-break:break-all;font-family:var(--font-mono);font-size:11px">${ts.announce}</td>
-            <td style="color:${ts.lastAnnounceSucceeded ? 'var(--status-green)' : 'var(--status-red)'}">${ts.lastAnnounceResult || 'OK'}</td>
+            <td style="word-break:break-all;font-family:var(--font-mono);font-size:11px">${escapeHtml(ts.announce)}</td>
+            <td style="color:${ts.lastAnnounceSucceeded ? 'var(--status-green)' : 'var(--status-red)'}">${escapeHtml(ts.lastAnnounceResult || 'OK')}</td>
             <td>${ts.seederCount >= 0 ? ts.seederCount : '-'}</td>
             <td>${ts.leecherCount >= 0 ? ts.leecherCount : '-'}</td>
           </tr>
@@ -1793,13 +1832,13 @@
     // 4. Info
     const infoContent = document.getElementById('info-content');
     infoContent.innerHTML = `
-      <div><strong>${_t('hash')}:</strong> <span style="font-family:var(--font-mono)">${t.hashString || '-'}</span></div>
-      <div><strong>${_t('downloadDir')}:</strong> ${t.downloadDir || '-'}</div>
-      <div><strong>${_t('dateAdded')}:</strong> ${formatDate(t.addedDate)}</div>
-      <div><strong>${_t('dateDone')}:</strong> ${formatDate(t.doneDate)}</div>
-      <div><strong>${_t('uploaded')}:</strong> ${formatBytes(t.uploadedEver)} (${_t('ratio')}: ${(t.uploadRatio || 0).toFixed(2)})</div>
-      <div><strong>${_t('creator')}:</strong> ${t.creator || '-'}</div>
-      <div><strong>${_t('comment')}:</strong> ${t.comment || '-'}</div>
+      <div><strong>${escapeHtml(_t('hash'))}:</strong> <span style="font-family:var(--font-mono)">${escapeHtml(t.hashString || '-')}</span></div>
+      <div><strong>${escapeHtml(_t('downloadDir'))}:</strong> ${escapeHtml(t.downloadDir || '-')}</div>
+      <div><strong>${escapeHtml(_t('dateAdded'))}:</strong> ${escapeHtml(formatDate(t.addedDate))}</div>
+      <div><strong>${escapeHtml(_t('dateDone'))}:</strong> ${escapeHtml(formatDate(t.doneDate))}</div>
+      <div><strong>${escapeHtml(_t('uploaded'))}:</strong> ${escapeHtml(formatBytes(t.uploadedEver))} (${escapeHtml(_t('ratio'))}: ${(t.uploadRatio || 0).toFixed(2)})</div>
+      <div><strong>${escapeHtml(_t('creator'))}:</strong> ${escapeHtml(t.creator || '-')}</div>
+      <div><strong>${escapeHtml(_t('comment'))}:</strong> ${escapeHtml(t.comment || '-')}</div>
     `;
   }
 

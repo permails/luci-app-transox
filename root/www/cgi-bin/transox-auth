@@ -5,7 +5,6 @@
 #
 
 printf "Content-Type: application/json; charset=UTF-8\r\n"
-printf "Access-Control-Allow-Origin: *\r\n"
 printf "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
 printf "Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n\r\n"
 

@@ -5,7 +5,38 @@
 #
 
 printf "Content-Type: application/json; charset=UTF-8\r\n"
-printf "Access-Control-Allow-Origin: *\r\n\r\n"
+printf "Access-Control-Allow-Headers: Authorization, Content-Type\r\n"
+printf "Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n"
+
+if [ "$REQUEST_METHOD" = "OPTIONS" ]; then
+    printf "\r\n"
+    exit 0
+fi
+
+# Verify authentication when enabled
+AUTH_REQUIRED=$(uci -q get transmission.main.web_auth_enabled 2>/dev/null || uci -q get transmission.@transmission[0].web_auth_enabled 2>/dev/null || echo "1")
+SYS_USER=$(uci -q get transmission.main.web_username 2>/dev/null || uci -q get transmission.@transmission[0].web_username 2>/dev/null || echo "transox")
+SYS_PASS=$(uci -q get transmission.main.web_password 2>/dev/null || uci -q get transmission.@transmission[0].web_password 2>/dev/null || echo "")
+
+if [ "$AUTH_REQUIRED" = "1" ] && [ -n "$SYS_PASS" ]; then
+    AUTHORIZED=0
+    if [ -n "$HTTP_AUTHORIZATION" ]; then
+        TOKEN=$(echo "$HTTP_AUTHORIZATION" | sed -e 's/^[Bb]earer //g' -e 's/^[Bb]asic //g')
+        DECODED=$(echo "$TOKEN" | base64 -d 2>/dev/null)
+        REQ_USER="${DECODED%%:*}"
+        REQ_PASS="${DECODED#*:}"
+        if [ "$REQ_USER" = "$SYS_USER" ] && [ "$REQ_PASS" = "$SYS_PASS" ]; then
+            AUTHORIZED=1
+        fi
+    fi
+    if [ "$AUTHORIZED" -ne 1 ]; then
+        printf "Status: 401 Unauthorized\r\n\r\n"
+        echo '{"error":"Unauthorized"}'
+        exit 0
+    fi
+fi
+
+printf "\r\n"
 
 LOG_FILE="/var/log/transox.log"
 action="read"
@@ -43,7 +74,7 @@ fi
 
 # Action = write
 if [ "$action" = "write" ] && [ -n "$msg" ]; then
-    decoded=$(printf '%b' "${msg//%/\\x}" 2>/dev/null || echo "$msg")
+    decoded=$(printf '%b' "$(printf '%s' "$msg" | sed 's/+/ /g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')" 2>/dev/null || printf '%s' "$msg")
     
     # Extract client IP
     client_ip="$HTTP_X_FORWARDED_FOR"

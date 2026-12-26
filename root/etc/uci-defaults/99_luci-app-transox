@@ -71,8 +71,9 @@ uci -q set transmission.@transmission[0].group="$GROUP"
 mkdir -p "$DIR" "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" 2>/dev/null
 touch "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
 chmod 0755 "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" "$DIR" 2>/dev/null
-chmod 0666 "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
-chown -R "$USER:$GROUP" "$DIR" "$CONFIG_DIR" 2>/dev/null || chmod -R 777 "$DIR" "$CONFIG_DIR" 2>/dev/null
+chmod 0600 "$CONFIG_DIR/settings.json" 2>/dev/null
+chmod 0640 "$CONFIG_DIR/stats.json" 2>/dev/null
+chown -R "$USER:$GROUP" "$DIR" "$CONFIG_DIR" 2>/dev/null || chmod -R 0750 "$DIR" "$CONFIG_DIR" 2>/dev/null
 
 # Default security settings: Bind RPC only to 127.0.0.1 on port 9090 and enable Web Auth
 uci -q set transmission.@transmission[0].rpc_bind_address='127.0.0.1'
@@ -110,6 +111,7 @@ if [ -z "$WEB_PASS" ]; then
     uci -q set transmission.@transmission[0].rpc_password="$RAND_PASS"
 fi
 uci -q commit transmission
+chmod 0600 /etc/config/transmission 2>/dev/null
 /usr/bin/transox-service probe-storage >/dev/null 2>&1
 
 # Dynamically follow Web Server's configured SSL Certificate (Nginx / uhttpd)

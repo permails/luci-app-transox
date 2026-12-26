@@ -5,7 +5,6 @@
 #
 
 printf "Content-Type: application/json; charset=UTF-8\r\n"
-printf "Access-Control-Allow-Origin: *\r\n"
 printf "Access-Control-Allow-Headers: Authorization, Content-Type, X-Transmission-Session-Id\r\n"
 printf "Access-Control-Allow-Methods: POST, GET, OPTIONS\r\n"
 
@@ -54,6 +53,14 @@ if [ "$AUTH_REQUIRED" = "1" ] && [ -n "$SYS_PASS" ]; then
     fi
 
     if [ "$AUTHORIZED" -ne 1 ]; then
+        client_ip="$HTTP_X_FORWARDED_FOR"
+        [ -z "$client_ip" ] && client_ip="$HTTP_X_REAL_IP"
+        [ -z "$client_ip" ] && client_ip="$REMOTE_ADDR"
+        [ -z "$client_ip" ] && client_ip="127.0.0.1"
+        client_ip=$(printf '%s' "$client_ip" | cut -d, -f1 | tr -d ' \r\n')
+        now=$(date '+%Y-%m-%d %H:%M:%S')
+        printf "%s [TRANSOX-WEB] [IP:%s] [AUTH-FAILED] RPC access rejected (Invalid username or password)\n" "$now" "$client_ip" >> /var/log/transox.log 2>/dev/null
+        logger -t transox "[WEB] [IP:$client_ip] [AUTH-FAILED] RPC access rejected" 2>/dev/null
         printf "Status: 401 Unauthorized\r\n\r\n"
         echo '{"error":"Unauthorized","message":"Invalid username or password"}'
         exit 0
@@ -80,19 +87,19 @@ CURL_AUTH=""
 BASIC_AUTH_HEADER=$(printf "%s:%s" "$RPC_USER" "$RPC_PASS" | base64 | tr -d '\r\n')
 
 if command -v curl >/dev/null 2>&1; then
-    RES=$(curl -s -i -X POST "$RPC_URL" $CURL_AUTH -H "X-Transmission-Session-Id: $CSRF_TOKEN" --data-binary "$BODY" 2>/dev/null)
+    RES=$(printf '%s' "$BODY" | curl -s -i -X POST "$RPC_URL" $CURL_AUTH -H "X-Transmission-Session-Id: $CSRF_TOKEN" --data-binary @- 2>/dev/null)
     
-    # Check if 409 Conflict (CSRF refresh needed)
-    if echo "$RES" | grep -q "409 Conflict"; then
-        NEW_TOKEN=$(echo "$RES" | grep -i "X-Transmission-Session-Id:" | head -n 1 | awk '{print $2}' | tr -d '\r\n')
+    # Check if HTTP status line is 409 Conflict (CSRF refresh needed)
+    if printf '%s\n' "$RES" | sed -n '1p' | grep -q " 409"; then
+        NEW_TOKEN=$(printf '%s\n' "$RES" | grep -i "^X-Transmission-Session-Id:" | head -n 1 | awk '{print $2}' | tr -d '\r\n')
         if [ -n "$NEW_TOKEN" ]; then
             echo "$NEW_TOKEN" > "$TOKEN_FILE"
-            RES=$(curl -s -i -X POST "$RPC_URL" $CURL_AUTH -H "X-Transmission-Session-Id: $NEW_TOKEN" --data-binary "$BODY" 2>/dev/null)
+            RES=$(printf '%s' "$BODY" | curl -s -i -X POST "$RPC_URL" $CURL_AUTH -H "X-Transmission-Session-Id: $NEW_TOKEN" --data-binary @- 2>/dev/null)
         fi
     fi
     
     # Output json payload without headers
-    echo "$RES" | sed '1,/^\r\{0,1\}$/d'
+    printf '%s\n' "$RES" | sed '1,/^\r\{0,1\}$/d'
 elif command -v uclient-fetch >/dev/null 2>&1; then
     uclient-fetch -q -O - --header="Authorization: Basic $BASIC_AUTH_HEADER" --header="X-Transmission-Session-Id: $CSRF_TOKEN" --post-data="$BODY" "$RPC_URL" 2>/dev/null
 elif command -v wget >/dev/null 2>&1; then

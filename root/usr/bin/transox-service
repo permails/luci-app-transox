@@ -362,8 +362,9 @@ prepare_env() {
     mkdir -p "$DIR" "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" 2>/dev/null
     touch "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
     chmod 0755 "$CONFIG_DIR" "$CONFIG_DIR/resume" "$CONFIG_DIR/torrents" "$CONFIG_DIR/blocklists" "$DIR" 2>/dev/null
-    chmod 0666 "$CONFIG_DIR/stats.json" "$CONFIG_DIR/settings.json" 2>/dev/null
-    chown -R "$USER:$GROUP" "$DIR" "$CONFIG_DIR" 2>/dev/null || chmod -R 777 "$DIR" "$CONFIG_DIR" 2>/dev/null
+    chmod 0600 "$CONFIG_DIR/settings.json" 2>/dev/null
+    chmod 0640 "$CONFIG_DIR/stats.json" 2>/dev/null
+    chown -R "$USER:$GROUP" "$DIR" "$CONFIG_DIR" 2>/dev/null || chmod -R 0750 "$DIR" "$CONFIG_DIR" 2>/dev/null
 
     # Set 85% memory percentage for ample 64-bit virtual memory allocation
     uci -q set transmission.@transmission[0].mem_percentage='85'
@@ -404,6 +405,7 @@ prepare_env() {
     uci -q set transmission.@transmission[0].rpc_bind_address='127.0.0.1'
     uci -q set transmission.@transmission[0].rpc_port='9090'
     uci -q commit transmission
+    chmod 0600 /etc/config/transmission 2>/dev/null
 }
 
 case "$ACTION" in
@@ -453,6 +455,57 @@ case "$ACTION" in
             echo '{"running":false}'
         fi
         ;;
+    stats)
+        if ! is_transmission_running; then
+            echo '{"running":false,"statsAvailable":false}'
+            exit 0
+        fi
+        rport=$(uci -q get transmission.@transmission[0].rpc_port 2>/dev/null)
+        case "$rport" in
+            ''|*[!0-9]*) rport="9090" ;;
+        esac
+        ruser=$(uci -q get transmission.@transmission[0].rpc_username 2>/dev/null)
+        rpass=$(uci -q get transmission.@transmission[0].rpc_password 2>/dev/null)
+        url="http://127.0.0.1:${rport}/transmission/rpc"
+        if [ -n "$ruser" ]; then
+            sid=$(printf 'user = "%s:%s"\n' "$ruser" "$rpass" | curl -s -m 2 -K - -D - -o /dev/null -X POST -d '{"method":"torrent-get","arguments":{"fields":["status","percentDone"]}}' "$url" 2>/dev/null | awk 'tolower($1)=="x-transmission-session-id:"{gsub(/\r/,"",$2); print $2; exit}')
+            if [ -n "$sid" ]; then
+                resp=$(printf 'user = "%s:%s"\n' "$ruser" "$rpass" | curl -s -m 2 -K - -H "X-Transmission-Session-Id: $sid" -H "Content-Type: application/json" -X POST -d '{"method":"torrent-get","arguments":{"fields":["status","percentDone"]}}' "$url" 2>/dev/null)
+            else
+                resp=$(printf 'user = "%s:%s"\n' "$ruser" "$rpass" | curl -s -m 2 -K - -H "Content-Type: application/json" -X POST -d '{"method":"torrent-get","arguments":{"fields":["status","percentDone"]}}' "$url" 2>/dev/null)
+            fi
+        else
+            sid=$(curl -s -m 2 -D - -o /dev/null -X POST -d '{"method":"torrent-get","arguments":{"fields":["status","percentDone"]}}' "$url" 2>/dev/null | awk 'tolower($1)=="x-transmission-session-id:"{gsub(/\r/,"",$2); print $2; exit}')
+            if [ -n "$sid" ]; then
+                resp=$(curl -s -m 2 -H "X-Transmission-Session-Id: $sid" -H "Content-Type: application/json" -X POST -d '{"method":"torrent-get","arguments":{"fields":["status","percentDone"]}}' "$url" 2>/dev/null)
+            else
+                resp=$(curl -s -m 2 -H "Content-Type: application/json" -X POST -d '{"method":"torrent-get","arguments":{"fields":["status","percentDone"]}}' "$url" 2>/dev/null)
+            fi
+        fi
+        if [ -n "$resp" ] && command -v jsonfilter >/dev/null 2>&1; then
+            counts=$(printf '%s' "$resp" | jsonfilter -e '@.arguments.torrents[*].status' 2>/dev/null | awk '
+                BEGIN { dl=0; done=0 }
+                {
+                    s = $1 + 0;
+                    if (s == 3 || s == 4) dl++;
+                    else if (s == 5 || s == 6) done++;
+                }
+                END { print dl " " done }
+            ')
+            pct_done=$(printf '%s' "$resp" | jsonfilter -e '@.arguments.torrents[*].percentDone' 2>/dev/null | awk '
+                BEGIN { c=0 }
+                { if ($1 + 0 >= 1) c++ }
+                END { print c }
+            ')
+            dl_cnt=$(echo "$counts" | awk '{print $1+0}')
+            st_done=$(echo "$counts" | awk '{print $2+0}')
+            done_cnt="$st_done"
+            [ "${pct_done:-0}" -gt "$done_cnt" ] 2>/dev/null && done_cnt="$pct_done"
+            echo "{\"running\":true,\"statsAvailable\":true,\"downloadingCount\":${dl_cnt:-0},\"completedCount\":${done_cnt:-0}}"
+            exit 0
+        fi
+        echo '{"running":true,"statsAvailable":false}'
+        ;;
     probe-storage)
         generate_storage_json
         cat "$WEB_STORAGE_JSON" 2>/dev/null || echo "[]"
@@ -475,6 +528,11 @@ case "$ACTION" in
         ;;
     disable-web)
         disable_web_server
+        echo '{"success":true}'
+        ;;
+    clear-log)
+        : > /var/log/transox.log 2>/dev/null
+        : > /var/log/transmission.log 2>/dev/null
         echo '{"success":true}'
         ;;
     *)

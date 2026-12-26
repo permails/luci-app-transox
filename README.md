@@ -3,7 +3,7 @@
 Modern refactoring of `luci-app-transmission` for OpenWrt.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![OpenWrt](https://img.shields.io/badge/OpenWrt-21.02%2B%20%7C%2023.05%2B%20%7C%20SNAPSHOT-brightgreen.svg)](https://openwrt.org)
+[![OpenWrt](https://img.shields.io/badge/OpenWrt-24.10%2B%20%7C%2025.12%2B%20%7C%20SNAPSHOT-brightgreen.svg)](https://openwrt.org)
 
 ## Overview
 
